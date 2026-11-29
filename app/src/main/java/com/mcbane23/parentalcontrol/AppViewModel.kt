@@ -19,6 +19,8 @@ import com.mcbane23.parentalcontrol.data.GoogleSignIn
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.PairingCode
 import com.mcbane23.parentalcontrol.data.PairingCodes
+import com.mcbane23.parentalcontrol.data.PushRepository
+import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.UserProfile
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 
 sealed interface Screen {
@@ -54,6 +57,8 @@ data class UiState(
     val demo: Boolean = false,
     val members: List<Member> = emptyList(),
     val pairingCode: PairingCode? = null,
+    /** On a parent's phone: the push notifications chosen for this phone. */
+    val push: PushSettings = PushSettings(),
     /** On a parent's phone: the child being looked at. On a child's phone: this phone. */
     val childStatus: DeviceStatus? = null,
     val childApps: List<AppUsage> = emptyList(),
@@ -65,6 +70,7 @@ data class UiState(
 class AppViewModel(
     private val repo: FamilyRepository?,
     private val devices: DeviceRepository?,
+    private val push: PushRepository?,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -111,6 +117,7 @@ class AppViewModel(
             screen = Screen.ParentHome(Demo.family, Demo.PARENT_UID),
             demo = true,
             members = demoChildren.map { it.member } + Demo.parents,
+            push = Demo.push,
         )
     }
 
@@ -128,10 +135,27 @@ class AppViewModel(
 
     fun backToWelcome() {
         if (_state.value.demo) return exitDemo()
-        requireRepo().signOut()
         stopWatchingMembers()
         stopWatchingChild()
-        _state.value = UiState(screen = Screen.Welcome)
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            // While still signed in: this phone stops getting the family's notifications.
+            // Not worth waiting long for, an unused token is dropped by the server anyway.
+            runCatching { withTimeoutOrNull(SIGN_OUT_WAIT_MS) { push?.forget() } }
+            requireRepo().signOut()
+            _state.value = UiState(screen = Screen.Welcome)
+        }
+    }
+
+    /** Switches this phone's push notifications. The screen asks Android for permission first. */
+    fun setPushSettings(settings: PushSettings) = launchAction {
+        if (_state.value.demo) {
+            _state.update { it.copy(push = settings) }
+            return@launchAction
+        }
+        val home = _state.value.screen as? Screen.ParentHome ?: return@launchAction
+        checkNotNull(push) { "Firebase is not set up." }.save(home.family.id, home.myUid, settings)
+        _state.update { it.copy(push = settings) }
     }
 
     fun openChild(child: Member) {
@@ -271,8 +295,13 @@ class AppViewModel(
             ?: error("This account's family no longer exists.")
         when (profile.role) {
             Role.PARENT -> {
-                _state.update { it.copy(screen = Screen.ParentHome(family, profile.uid)) }
+                val pushSettings = push?.settings(profile.uid) ?: PushSettings()
+                _state.update { it.copy(screen = Screen.ParentHome(family, profile.uid), push = pushSettings) }
                 watchMembers(family.id)
+                if (pushSettings.enabled) {
+                    // Keeps the registration fresh; the server forgets phones it has not seen for long.
+                    viewModelScope.launch { runCatching { push?.save(family.id, profile.uid, pushSettings) } }
+                }
             }
             Role.CHILD -> {
                 _state.update { it.copy(screen = Screen.ChildHome(family, profile.uid)) }
@@ -358,6 +387,10 @@ class AppViewModel(
                 childAlerts = child.alerts,
             )
         }
+    }
+
+    private companion object {
+        const val SIGN_OUT_WAIT_MS = 3_000L
     }
 
     private fun requireDevices(): DeviceRepository = checkNotNull(devices) { "Firebase is not set up." }

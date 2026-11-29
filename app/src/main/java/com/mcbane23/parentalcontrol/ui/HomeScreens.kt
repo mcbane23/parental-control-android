@@ -35,6 +35,7 @@ import com.mcbane23.parentalcontrol.data.Family
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.PairingCode
 import com.mcbane23.parentalcontrol.data.PairingCodes
+import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
 
 @Composable
@@ -46,6 +47,9 @@ fun ParentHomeScreen(
     pairingCode: PairingCode?,
     /** Showing the made-up demo family. */
     demo: Boolean,
+    /** This phone's push notifications, and the parent changing them. */
+    push: PushSettings,
+    onSetPush: (PushSettings) -> Unit,
     onDemo: () -> Unit,
     onAddChild: () -> Unit,
     onInviteParent: () -> Unit,
@@ -127,6 +131,7 @@ fun ParentHomeScreen(
                     }
                 }
             }
+            item { NotificationsCard(settings = push, demo = demo, busy = busy, onChange = onSetPush) }
         },
         second = {
             item { SectionHeader("Parents") }

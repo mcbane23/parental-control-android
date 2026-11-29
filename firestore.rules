@@ -34,6 +34,10 @@ service cloud.firestore {
         && get(memberPath(fid, request.auth.uid)).data.fullControl == true;
     }
 
+    function isParent(fid) {
+      return isMember(fid) && get(memberPath(fid, request.auth.uid)).data.role == 'parent';
+    }
+
     // Which family and role an account has. Written once, when joining.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
@@ -77,10 +81,24 @@ service cloud.firestore {
         allow delete: if isOwner(fid) && uid != request.auth.uid;
       }
 
+      // Where push notifications for a parent go: one document per phone, named after its
+      // Firebase Cloud Messaging token. Each parent manages only their own; the Cloud
+      // Functions that send the notifications read them with admin rights.
+      match /pushTokens/{token} {
+        allow get: if signedIn() && resource.data.uid == request.auth.uid;
+        allow create, update: if isParent(fid)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid', 'alerts', 'unreachable', 'updatedAt'])
+          && request.resource.data.alerts is bool
+          && request.resource.data.unreachable is bool;
+        allow delete: if signedIn() && (resource == null || resource.data.uid == request.auth.uid);
+      }
+
       // One document per child phone, plus what it reports and the rules parents set for it.
       match /devices/{uid} {
         allow read: if isMember(fid);
-        // Only the child phone itself writes its status and usage report.
+        // Only the child phone itself writes its status and usage report. (The Cloud
+        // Function for unreachable phones adds a mark with admin rights.)
         allow write: if isMember(fid) && request.auth.uid == uid;
 
         match /reports/{report} {
