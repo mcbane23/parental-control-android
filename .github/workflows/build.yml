@@ -8,6 +8,23 @@ on:
   pull_request:
 
 jobs:
+  # The Cloud Functions that send push notifications. Only their tests run here; deploying
+  # them is done by hand (docs/push-notifications.md).
+  functions:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - name: Check that the functions load
+        run: node -e "require('./index.js')"
+
   build:
     runs-on: ubuntu-latest
     steps:

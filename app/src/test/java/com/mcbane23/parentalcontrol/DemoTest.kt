@@ -60,6 +60,13 @@ class DemoTest {
     }
 
     @Test
+    fun demoParentHasNotificationsOnAndCanSwitchThemOff() {
+        assertTrue(Demo.push.enabled)
+        assertFalse(Demo.push.copy(alerts = false, unreachable = false).enabled)
+        assertTrue(Demo.push.copy(alerts = false, unreachable = true).enabled)
+    }
+
+    @Test
     fun refreshMovesThePinAndTheClock() {
         val before = children.first().location
         val after = Demo.refreshed(before, now + 1000)

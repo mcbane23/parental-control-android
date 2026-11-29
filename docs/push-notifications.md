@@ -1,0 +1,112 @@
+# Push notifications
+
+Parents can get a notification on their phone when something happens on a child's phone,
+without opening the app. The app side is built in. The sending side is two small Cloud
+Functions in the `functions/` folder that have to be put on Firebase once. That is what this
+page describes. It takes about 20 minutes.
+
+No passwords, keys or secrets are needed anywhere. The functions run inside your Firebase
+project and are allowed to send notifications for it automatically.
+
+## What gets sent
+
+A parent switches these on per phone, on the home screen under **Notifications**:
+
+- **Alerts from the children's phones**: mobile data cut off, connected again, uninstall
+  protection switched off, accessibility permission switched off, a protected settings screen
+  opened, wrong parent PIN, parent PIN used.
+- **Phone not reachable** (off unless you switch it on): nothing was heard from a child's
+  phone for an hour.
+
+Good to know: a phone that is cut off from mobile data cannot tell anyone until it is online
+again. So "mobile data was cut off" arrives when the phone reconnects, and says how long ago
+it happened. "Phone not reachable" is the one that tells you while the phone is still cut
+off. It cannot tell a cut-off phone from one that is switched off, has no signal or is asleep
+at night, so expect it to fire in those cases too.
+
+## 1. Switch the Firebase project to the Blaze plan
+
+Cloud Functions only run on the pay-as-you-go plan, called Blaze.
+
+1. Open <https://console.firebase.google.com> and choose the project `parental-control-574fb`.
+2. At the bottom of the left menu, next to **Spark**, choose **Upgrade**.
+3. Choose **Blaze**, then pick or create a billing account. This asks for a payment card.
+4. When it offers a **budget alert**, set one, for example 5 EUR. It only sends you an email
+   when the month's cost passes that amount. It does not stop anything.
+
+What it costs: for one family this stays inside the free amounts that Blaze includes every
+month (2 million function runs; this app uses about 3,000 a month for the reachability check
+plus one per alert). Notifications themselves are free. Expect 0, at most a few cents for
+storing the function's files.
+
+## 2. Install the Firebase tools on your computer (once)
+
+1. Install Node.js 22 (LTS) from <https://nodejs.org>.
+2. In a terminal:
+
+   ```
+   npm install -g firebase-tools
+   firebase login
+   ```
+
+   `firebase login` opens the browser. Sign in with the Google account that owns the
+   Firebase project.
+
+## 3. Deploy
+
+In a terminal, in the folder of this repository, on the latest `main`:
+
+```
+git pull
+cd functions
+npm install
+cd ..
+firebase deploy --only functions,firestore
+```
+
+This puts three things on Firebase:
+
+- the two functions, `alertPush` and `unreachablePush`
+- the security rules from `firestore.rules`, which now let a parent's phone register for
+  notifications
+- one database index from `firestore.indexes.json`
+
+The first deploy takes a few minutes and may ask questions:
+
+- **Enable APIs** (Cloud Functions, Cloud Build, Artifact Registry, Cloud Run, Eventarc,
+  Cloud Scheduler, Pub/Sub): answer yes.
+- **How many days to keep container images**: answer `1`. This keeps storage cost at zero.
+- If it stops with an error about a permission or a "service agent" on the very first try,
+  wait five minutes and run the same `firebase deploy` command again. Google needs a moment
+  to set up new services, and the second run goes through.
+
+When it is done, **Build > Functions** in the Firebase console lists `alertPush` and
+`unreachablePush`.
+
+Run the same `firebase deploy` command again whenever the `functions/` folder or
+`firestore.rules` changes.
+
+## 4. Switch notifications on
+
+On each parent's phone, with app version 0.7.0 or newer:
+
+1. Open the app. On the home screen, find the **Notifications** card.
+2. Switch on **Alerts from the children's phones** and answer **Allow** when Android asks.
+3. Switch on **Phone not reachable** as well if you want it.
+
+If the switch shows an error such as "permission denied", step 3 has not been done yet or
+did not finish.
+
+## 5. Try it
+
+With a parent PIN set for the child: on the child's phone open **Settings > Apps > Parental
+Control**. The PIN screen appears, and within a few seconds the parent's phone shows
+"protected settings were opened". This alert is sent at most once every 10 minutes.
+
+## If something does not arrive
+
+- **Build > Functions > Logs** in the Firebase console shows each run and any error.
+- On the parent's phone, check that Android allows notifications for Parental Control, and
+  that the **Alerts** category is not silenced.
+- The functions run in the region `europe-west1`. To change it, edit the `region` line near
+  the top of `functions/index.js` and deploy again.

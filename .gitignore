@@ -8,3 +8,8 @@ captures/
 .cxx/
 .DS_Store
 .kotlin/
+
+# Cloud Functions
+functions/node_modules/
+firebase-debug.log
+.firebase/

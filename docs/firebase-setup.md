@@ -1,7 +1,9 @@
 # Firebase setup
 
 The app uses Firebase for sign-in and for syncing data between the parent and child phones.
-This is a one-time setup and takes about ten minutes. The free Spark plan is enough for now.
+This is a one-time setup and takes about ten minutes. The free Spark plan is enough for
+everything except push notifications, which need the Blaze plan: see
+[push-notifications.md](push-notifications.md).
 
 ## 1. Create the project
 
@@ -28,6 +30,7 @@ This is a one-time setup and takes about ten minutes. The free Spark plan is eno
 2. Pick a location close to you (for example `eur3` in Europe). This cannot be changed later.
 3. Start in **production mode**.
 4. Open the **Rules** tab, replace the contents with the file `firestore.rules` from this repository, and choose **Publish**.
+   Publish them again whenever that file changes. (`firebase deploy --only firestore` does the same from a computer.)
 
 ## 5. Add the config file to the app
 

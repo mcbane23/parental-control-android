@@ -109,6 +109,8 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         busy = state.busy,
                         pairingCode = state.pairingCode,
                         demo = state.demo,
+                        push = state.push,
+                        onSetPush = viewModel::setPushSettings,
                         onDemo = viewModel::startDemo,
                         onAddChild = { viewModel.createPairingCode(Role.CHILD) },
                         onInviteParent = { viewModel.createPairingCode(Role.PARENT) },

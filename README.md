@@ -32,6 +32,12 @@ Step 3 has started:
 - The child phone records alerts (cut off, protection switched off, wrong PIN) and parents
   see them on the child's page.
 
+- Push notifications: a parent can switch on notifications on their own phone, for the
+  alerts above and, separately, for a child phone that has not reported for an hour. Two
+  Cloud Functions in `functions/` send them through Firebase Cloud Messaging. They need the
+  Firebase Blaze plan and a one-time deploy, see
+  [docs/push-notifications.md](docs/push-notifications.md).
+
 ### Demo
 
 "Try the parent demo" on the first screen opens the parent dashboard with a made-up family:
@@ -82,4 +88,7 @@ The test build that runs on pull requests uploads nothing to GitHub.
 
 - `app/src/main/java/.../data` holds the Firebase access and data models.
 - `app/src/main/java/.../ui` holds the Compose screens.
-- `firestore.rules` holds the database security rules.
+- `app/src/main/java/.../push` receives push notifications on a parent's phone.
+- `functions` holds the Cloud Functions that send them (Node.js).
+- `firestore.rules` holds the database security rules. `firebase.json` and
+  `firestore.indexes.json` let the Firebase CLI deploy the rules, one index and the functions.

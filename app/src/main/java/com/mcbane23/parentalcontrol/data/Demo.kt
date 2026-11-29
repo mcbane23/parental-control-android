@@ -29,6 +29,9 @@ object Demo {
         Member(OTHER_PARENT_UID, "Alex", Role.PARENT, owner = false, fullControl = false),
     )
 
+    /** The demo parent already gets alerts, and can try the switches. No notification is sent. */
+    val push = PushSettings(alerts = true, unreachable = false)
+
     /**
      * Two children: one phone where everything works, and one with a problem and no rules
      * yet, so both the calm and the warning states of the screens can be seen.

@@ -1,0 +1,88 @@
+'use strict';
+
+// The words of each notification, and which events are new. Kept free of Firebase so it
+// can be tested with plain Node (npm test).
+
+/** An alert that sat on an offline phone for longer than this says how old it is. */
+const LATE_MS = 10 * 60 * 1000;
+
+/** Must list every AlertType of the app (data/Protection.kt). */
+const TEXTS = {
+  DATA_OFF: {
+    title: (name) => `${name}: mobile data was cut off`,
+    body: 'Mobile data was switched off or flight mode was on, away from Wi-Fi. Apps were locked.',
+  },
+  DATA_ON: {
+    title: (name) => `${name}: connected again`,
+    body: 'The phone has a connection again. Apps were unlocked.',
+  },
+  ADMIN_OFF: {
+    title: (name) => `${name}: uninstall protection is off`,
+    body: 'Uninstall protection was switched off. The app can now be removed from the phone.',
+  },
+  GUARD_OFF: {
+    title: (name) => `${name}: rules are not applied`,
+    body: 'The accessibility permission was switched off, so limits and blocked apps do not work.',
+  },
+  SETTINGS_BLOCKED: {
+    title: (name) => `${name}: protected settings were opened`,
+    body: 'A settings screen about Parental Control was opened and closed again.',
+  },
+  PIN_WRONG: {
+    title: (name) => `${name}: wrong parent PIN`,
+    body: 'The wrong PIN was entered several times.',
+  },
+  PIN_USED: {
+    title: (name) => `${name}: parent PIN was used`,
+    body: 'Protected settings were opened with the parent PIN.',
+  },
+};
+
+/** The valid events of a reports/alerts document, as [{type, at}]. */
+function readEvents(data) {
+  const events = data && Array.isArray(data.events) ? data.events : [];
+  return events.filter((e) => e && typeof e.type === 'string' && typeof e.at === 'number');
+}
+
+/**
+ * The events that are in the document now and were not there before, oldest first.
+ * The child phone always writes its whole list, so a plain comparison is enough.
+ */
+function newEvents(before, after) {
+  const known = new Set(readEvents(before).map((e) => `${e.type}|${e.at}`));
+  return readEvents(after)
+    .filter((e) => !known.has(`${e.type}|${e.at}`))
+    .sort((a, b) => a.at - b.at);
+}
+
+/** "25 minutes ago", "3 hours ago", "2 days ago". */
+function ago(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return `${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+/** Title and body for one alert, or null for a type this version does not know. */
+function alertMessage(type, childName, atMillis, nowMillis) {
+  const text = TEXTS[type];
+  if (!text) return null;
+  const name = childName || 'Child phone';
+  const age = nowMillis - atMillis;
+  const body = age > LATE_MS ? `${text.body} This happened ${ago(age)}.` : text.body;
+  return { title: text.title(name), body };
+}
+
+function unreachableMessage(childName, silentMs) {
+  const name = childName || 'Child phone';
+  return {
+    title: `${name}: phone is not reachable`,
+    body:
+      `Nothing was heard from the phone since ${ago(silentMs)}. ` +
+      'It may be switched off, without signal or cut off from the internet.',
+  };
+}
+
+module.exports = { TEXTS, readEvents, newEvents, ago, alertMessage, unreachableMessage };
