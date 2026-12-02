@@ -1,0 +1,375 @@
+package com.mcbane23.parentalcontrol.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.mcbane23.parentalcontrol.data.ChildLocation
+import com.mcbane23.parentalcontrol.data.Member
+import com.mcbane23.parentalcontrol.data.Zone
+import com.mcbane23.parentalcontrol.data.Zones
+import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
+import kotlin.math.roundToInt
+
+/** The zone being added or changed. It has no position until the map is tapped. */
+private data class ZoneDraft(
+    val id: String,
+    val name: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val radiusMeters: Int,
+) {
+    fun toZone(): Zone? {
+        val lat = latitude ?: return null
+        val lng = longitude ?: return null
+        return Zone(id, Zones.cleanName(name), lat, lng, radiusMeters)
+    }
+}
+
+/**
+ * The zones of one child phone on a map. A parent with full control adds, moves, resizes
+ * and removes them here; the child phone then reports when it enters or leaves one.
+ */
+@Composable
+fun ZonesScreen(
+    child: Member,
+    canManage: Boolean,
+    zones: List<Zone>,
+    location: ChildLocation?,
+    busy: Boolean,
+    onSave: (Zone) -> Unit,
+    onDelete: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var draft by remember { mutableStateOf<ZoneDraft?>(null) }
+    // Changing this number makes the map show everything again.
+    var fit by remember { mutableIntStateOf(0) }
+    val editing = draft
+
+    BackHandler {
+        if (draft != null) {
+            draft = null
+            fit++
+        } else {
+            onBack()
+        }
+    }
+
+    if (editing == null) {
+        Column(Modifier.fillMaxSize()) {
+            AppHeader(title = "Zones", subtitle = child.name, onBack = onBack)
+            ZoneMap(
+                zones = zones,
+                highlightId = null,
+                location = location,
+                childName = child.name,
+                fitKey = fit to zones.map { it.shapeKey },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (zones.isEmpty()) {
+                    Text(
+                        if (canManage) {
+                            "Add a zone such as home or school. You are notified when ${child.name} arrives there or leaves."
+                        } else {
+                            "No zones yet. A parent with full control can add them."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                zones.forEach { zone ->
+                    AppCard(
+                        onClick = if (canManage) {
+                            {
+                                draft = ZoneDraft(zone.id, zone.name, zone.latitude, zone.longitude, zone.radiusMeters)
+                                fit++
+                            }
+                        } else {
+                            null
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            IconBubble(Icons.Filled.Place, size = 36.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(zone.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${zone.radiusMeters} m around the centre",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (canManage) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (canManage) {
+                    if (zones.size < Zones.MAX_ZONES) {
+                        Button(
+                            onClick = {
+                                // Start where the child is now: most zones are places the child goes to.
+                                draft = ZoneDraft("", "", location?.latitude, location?.longitude, Zones.DEFAULT_RADIUS)
+                                fit++
+                            },
+                            enabled = !busy,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Add zone")
+                        }
+                    } else {
+                        Text(
+                            "A phone can have up to ${Zones.MAX_ZONES} zones.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        val close: () -> Unit = {
+            draft = null
+            fit++
+        }
+        val drawn = editing.toZone()
+        Column(Modifier.fillMaxSize()) {
+            AppHeader(title = if (editing.id.isEmpty()) "New zone" else "Edit zone", subtitle = child.name, onBack = close)
+            // The name sits above the map so that the keyboard never covers it.
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = editing.name,
+                    onValueChange = { draft = editing.copy(name = it.take(Zones.MAX_NAME_LENGTH)) },
+                    label = { Text("Name, for example Home or School") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Radius: ${editing.radiusMeters} m",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Slider(
+                    value = editing.radiusMeters.toFloat(),
+                    onValueChange = { value ->
+                        val stepped = (value / Zones.RADIUS_STEP).roundToInt() * Zones.RADIUS_STEP
+                        draft = editing.copy(radiusMeters = stepped.coerceIn(Zones.MIN_RADIUS, Zones.MAX_RADIUS))
+                    },
+                    onValueChangeFinished = { fit++ },
+                    valueRange = Zones.MIN_RADIUS.toFloat()..Zones.MAX_RADIUS.toFloat(),
+                    steps = (Zones.MAX_RADIUS - Zones.MIN_RADIUS) / Zones.RADIUS_STEP - 1,
+                )
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                ZoneMap(
+                    zones = zones.filter { it.id != editing.id } + listOfNotNull(drawn),
+                    highlightId = editing.id,
+                    location = location,
+                    childName = child.name,
+                    // While editing, the map moves only when asked: a tap must not make it jump.
+                    fitKey = fit,
+                    fitOnlyId = editing.id.takeIf { drawn != null },
+                    modifier = Modifier.fillMaxSize(),
+                    onTap = { lat, lng -> draft = editing.copy(latitude = lat, longitude = lng) },
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(8.dp),
+                ) {
+                    Text(
+                        if (drawn == null) "Tap the map to place the zone" else "Tap the map to move the zone",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (editing.id.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            onDelete(editing.id)
+                            close()
+                        },
+                        enabled = !busy,
+                        shape = MaterialTheme.shapes.small,
+                    ) { Text("Delete") }
+                }
+                Button(
+                    onClick = {
+                        drawn?.let(onSave)
+                        close()
+                    },
+                    enabled = !busy && drawn != null && drawn.name.isNotEmpty(),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Save zone") }
+            }
+        }
+    }
+}
+
+/**
+ * An OpenStreetMap map with the zones as circles and the child's last position as a pin.
+ *
+ * @param highlightId the zone drawn in full colour; the others are faint. Null draws all in full.
+ * @param fitKey when this changes the map moves to show everything, or only [fitOnlyId]
+ * @param onTap called with the latitude and longitude of a tap
+ */
+@Composable
+fun ZoneMap(
+    zones: List<Zone>,
+    highlightId: String?,
+    location: ChildLocation?,
+    childName: String,
+    fitKey: Any,
+    modifier: Modifier = Modifier,
+    fitOnlyId: String? = null,
+    onTap: ((Double, Double) -> Unit)? = null,
+) {
+    val strong = MaterialTheme.colorScheme.primary.toArgb()
+    val faint = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            // OpenStreetMap asks every app to identify itself when loading map tiles.
+            Configuration.getInstance().userAgentValue = ctx.packageName
+            MapView(ctx).apply {
+                setTileSource(TileSourceFactory.MAPNIK)
+                setMultiTouchControls(true)
+                controller.setZoom(3.0)
+            }
+        },
+        update = { map ->
+            map.overlays.clear()
+            val shown = ArrayList<GeoPoint>()
+            for (zone in zones) {
+                val color = if (highlightId == null || zone.id == highlightId) strong else faint
+                val circle = Polygon.pointsAsCircle(GeoPoint(zone.latitude, zone.longitude), zone.radiusMeters.toDouble())
+                map.overlays.add(
+                    Polygon(map).apply {
+                        points = circle
+                        fillPaint.color = (color and 0x00FFFFFF) or 0x33000000
+                        outlinePaint.color = color
+                        outlinePaint.strokeWidth = 5f
+                        title = zone.name
+                    },
+                )
+                if (fitOnlyId == null || zone.id == fitOnlyId) shown += circle
+            }
+            if (location != null) {
+                val point = GeoPoint(location.latitude, location.longitude)
+                map.overlays.add(
+                    Marker(map).apply {
+                        position = point
+                        title = childName
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    },
+                )
+                if (fitOnlyId == null) shown += point
+            }
+            if (onTap != null) {
+                // Added last, so it sees a tap before the circles and the pin do.
+                map.overlays.add(
+                    MapEventsOverlay(
+                        object : MapEventsReceiver {
+                            override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+                                onTap(p.latitude, p.longitude)
+                                return true
+                            }
+
+                            override fun longPressHelper(p: GeoPoint): Boolean = false
+                        },
+                    ),
+                )
+            }
+            if (map.tag != fitKey) {
+                map.tag = fitKey
+                map.showAll(shown)
+            }
+            map.invalidate()
+        },
+        onRelease = { it.onDetach() },
+    )
+}
+
+/** Moves and zooms the map so that all [points] are visible, once the map knows its size. */
+private fun MapView.showAll(points: List<GeoPoint>) {
+    if (points.isEmpty()) return
+    val move = {
+        if (points.size == 1) {
+            controller.setZoom(16.0)
+            controller.setCenter(points[0])
+        } else {
+            zoomToBoundingBox(BoundingBox.fromGeoPoints(points), false, 64, 18.0, null)
+        }
+    }
+    if (width > 0 && height > 0) move() else addOnFirstLayoutListener { _, _, _, _, _ -> move() }
+}

@@ -88,7 +88,7 @@ exports.alertPush = onDocumentWritten(
     const name = await childName(familyRef, childUid);
     const now = Date.now();
     for (const alert of fresh) {
-      const message = alertMessage(alert.type, name, alert.at, now);
+      const message = alertMessage(alert.type, name, alert.at, now, alert.zone);
       if (!message) continue;
       await send(tokens, message, {
         kind: 'alert',

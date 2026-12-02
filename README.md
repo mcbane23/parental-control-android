@@ -29,8 +29,13 @@ Step 3 has started:
   app itself (app info, uninstall, device admin, accessibility, permissions) and asks for a
   parent PIN, which a parent sets from the dashboard. The right PIN opens those screens for
   5 minutes.
-- The child phone records alerts (cut off, protection switched off, wrong PIN) and parents
-  see them on the child's page.
+- Zones: a parent draws up to 10 round zones per child phone on the map (home, school),
+  100 to 1000 m in radius. The child phone compares each position with them and records an
+  alert when it enters or leaves one. A crossing counts only when two positions in a row
+  agree, so a single jump of the position raises nothing. Zones live in
+  `settings/zones` of the child phone, which the existing security rules already cover.
+- The child phone records alerts (zones, cut off, protection switched off, wrong PIN) and
+  parents see them on the child's page.
 
 - Notifications: a parent can switch on notifications on their own phone, for the alerts
   above and, separately, for a child phone that has not reported for an hour. The parent's

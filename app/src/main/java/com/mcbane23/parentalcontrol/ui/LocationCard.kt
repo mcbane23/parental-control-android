@@ -16,22 +16,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mcbane23.parentalcontrol.data.ChildLocation
+import com.mcbane23.parentalcontrol.data.Zone
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
 
 /** The child's last known position on an OpenStreetMap map, with its age and accuracy. */
 @Composable
@@ -41,8 +47,11 @@ fun LocationCard(
     canManage: Boolean,
     busy: Boolean,
     onRefresh: () -> Unit,
+    zones: List<Zone> = emptyList(),
+    onOpenZones: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val zoneColor = MaterialTheme.colorScheme.primary.toArgb()
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardHeader(Icons.Filled.LocationOn, "Location")
@@ -67,6 +76,20 @@ fun LocationCard(
                     update = { map ->
                         val point = GeoPoint(location.latitude, location.longitude)
                         map.overlays.clear()
+                        for (zone in zones) {
+                            map.overlays.add(
+                                Polygon(map).apply {
+                                    points = Polygon.pointsAsCircle(
+                                        GeoPoint(zone.latitude, zone.longitude),
+                                        zone.radiusMeters.toDouble(),
+                                    )
+                                    fillPaint.color = (zoneColor and 0x00FFFFFF) or 0x33000000
+                                    outlinePaint.color = zoneColor
+                                    outlinePaint.strokeWidth = 5f
+                                    title = zone.name
+                                },
+                            )
+                        }
                         map.overlays.add(
                             Marker(map).apply {
                                 position = point
@@ -116,6 +139,26 @@ fun LocationCard(
                             }
                         },
                     ) { Text("Open in Maps") }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Zones", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (zones.isEmpty()) {
+                            "Get notified when $childName arrives at or leaves a place."
+                        } else {
+                            zones.joinToString(", ") { it.name }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (canManage || zones.isNotEmpty()) {
+                    TextButton(onClick = onOpenZones) {
+                        Text(if (!canManage) "View" else if (zones.isEmpty()) "Add" else "Edit")
+                    }
                 }
             }
         }

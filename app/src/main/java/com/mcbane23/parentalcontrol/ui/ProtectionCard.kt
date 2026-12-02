@@ -125,7 +125,7 @@ private fun PinDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
     )
 }
 
-/** What the child phone reported about tampering and being cut off, newest first. */
+/** What the child phone reported about tampering, being cut off and zones, newest first. */
 @Composable
 fun AlertsCard(alerts: List<Alert>) {
     AppCard {
@@ -138,7 +138,7 @@ fun AlertsCard(alerts: List<Alert>) {
                     DateUtils.MINUTE_IN_MILLIS,
                 )
                 Column {
-                    Text(describe(alert.type), style = MaterialTheme.typography.bodyMedium)
+                    Text(describe(alert), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         time.toString(),
                         style = MaterialTheme.typography.bodySmall,
@@ -152,7 +152,7 @@ fun AlertsCard(alerts: List<Alert>) {
 
 private const val MAX_SHOWN = 10
 
-private fun describe(type: AlertType): String = when (type) {
+private fun describe(alert: Alert): String = when (alert.type) {
     AlertType.DATA_OFF -> "Mobile data was cut off away from Wi-Fi. Apps were locked."
     AlertType.DATA_ON -> "The phone was connected again. Apps were unlocked."
     AlertType.ADMIN_OFF -> "Uninstall protection was switched off."
@@ -160,4 +160,6 @@ private fun describe(type: AlertType): String = when (type) {
     AlertType.SETTINGS_BLOCKED -> "A protected settings screen was opened and closed again."
     AlertType.PIN_WRONG -> "The wrong PIN was entered several times."
     AlertType.PIN_USED -> "Protected settings were opened with the parent PIN."
+    AlertType.ZONE_ENTER -> "Arrived at ${alert.zone ?: "a zone"}."
+    AlertType.ZONE_EXIT -> "Left ${alert.zone ?: "a zone"}."
 }

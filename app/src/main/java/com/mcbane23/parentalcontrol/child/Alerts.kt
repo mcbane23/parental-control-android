@@ -26,15 +26,18 @@ object Alerts {
         prefs(context).edit().putString(KEY_FAMILY, familyId).putString(KEY_CHILD, childUid).apply()
     }
 
-    /** @param minGapMs skip the alert when the same kind was already recorded this recently */
+    /**
+     * @param zone for the zone alerts: the name of the zone
+     * @param minGapMs skip the alert when the same kind was already recorded this recently
+     */
     @Synchronized
-    fun log(context: Context, type: AlertType, minGapMs: Long = 0L) {
+    fun log(context: Context, type: AlertType, minGapMs: Long = 0L, zone: String? = null) {
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
         val list = AlertLog.decode(prefs.getString(KEY_ALERTS, "").orEmpty())
         val last = list.lastOrNull { it.type == type }
         if (minGapMs > 0 && last != null && now - last.timeMillis in 0 until minGapMs) return
-        val updated = AlertLog.add(list, Alert(type, now))
+        val updated = AlertLog.add(list, Alert(type, now, zone))
         prefs.edit().putString(KEY_ALERTS, AlertLog.encode(updated)).apply()
 
         val family = prefs.getString(KEY_FAMILY, null) ?: return
