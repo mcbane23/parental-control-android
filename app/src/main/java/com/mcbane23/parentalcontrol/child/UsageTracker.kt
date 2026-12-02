@@ -57,6 +57,12 @@ object UsageTracker {
             .associate { it.activityInfo.packageName to it.loadLabel(pm).toString() }
     }
 
+    /** Every installed home screen app. */
+    fun homePackages(context: Context): Set<String> {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return context.packageManager.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toSet()
+    }
+
     /**
      * Packages that are never blocked and never count towards the daily limit: this app,
      * the home screen, the phone app and system screens. Settings stays reachable so that
@@ -75,9 +81,7 @@ object UsageTracker {
             "com.google.android.permissioncontroller",
             "com.android.permissioncontroller",
         )
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        context.packageManager.queryIntentActivities(home, 0)
-            .forEach { exempt += it.activityInfo.packageName }
+        exempt += homePackages(context)
         context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { exempt += it }
         return exempt
     }
