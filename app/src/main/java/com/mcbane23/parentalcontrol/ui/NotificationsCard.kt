@@ -3,6 +3,7 @@ package com.mcbane23.parentalcontrol.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,6 +103,28 @@ fun NotificationsCard(
                 enabled = !busy,
                 onChange = { change(settings.copy(unreachable = it)) },
             )
+            if (settings.enabled) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    "This phone watches for alerts itself, so Parental Control keeps a small " +
+                        "notification in the status bar. If alerts arrive late, set the app's " +
+                        "battery use to Unrestricted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!demo) {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                        .setData(Uri.fromParts("package", context.packageName, null)),
+                                )
+                            }
+                        },
+                    ) { Text("Open app settings") }
+                }
+            }
             if (!allowed && (settings.enabled || refused)) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(

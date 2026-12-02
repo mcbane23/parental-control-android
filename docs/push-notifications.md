@@ -1,9 +1,41 @@
-# Push notifications
+# Notifications for parents
 
 Parents can get a notification on their phone when something happens on a child's phone,
-without opening the app. The app side is built in. The sending side is two small Cloud
-Functions in the `functions/` folder that have to be put on Firebase once. That is what this
-page describes. It takes about 20 minutes.
+without opening the app.
+
+## How it works now: the parent's phone watches by itself
+
+Since version 0.8.0 nothing is needed on the server, and the free Firebase Spark plan is
+enough. When a parent switches notifications on, the app starts a small background service
+on that phone. It stays connected to the family's data and shows a notification when a
+child's phone reports an alert.
+
+What to expect:
+
+- A small permanent notification, "Watching for alerts", stays in the status bar while this
+  is on. Android requires it for an app that keeps running. You can hide it: long-press it
+  and switch off the category **Watching for alerts**. The alerts themselves use another
+  category and stay visible.
+- When the parent's phone lies unused for a long time, Android may pause its network to save
+  battery, and an alert then shows up when the phone is picked up. To avoid that, on the
+  parent's phone open **Settings > Apps > Parental Control > Battery** and choose
+  **Unrestricted**. The Notifications card has a button that opens this page.
+- After a restart of the phone the service starts again by itself. If you ever force-stop
+  the app, open it once to start it again.
+- For Google Play: the service is declared as a "special use" foreground service. When the
+  app goes to review, Play Console asks what it is for. The answer is in
+  `AndroidManifest.xml` next to `AlertWatchService`.
+
+Nothing has to be set up. Go to "What gets sent" and "Switch notifications on" below.
+
+## The other way, parked for now: push from the server
+
+The rest of this page describes sending the notifications from Firebase with Cloud Functions
+instead. That needs no background service and no permanent notification on the parent's
+phone, and it is more reliable while the phone is idle, but it needs the Blaze plan. The code
+for it is complete and stays in the repository (`functions/`). To use it later: do steps 1
+to 3 below, then set `SERVER_PUSH` to `true` in `data/PushRepository.kt` and release a new
+app version.
 
 No passwords, keys or secrets are needed anywhere. The functions run inside your Firebase
 project and are allowed to send notifications for it automatically.
@@ -24,7 +56,7 @@ it happened. "Phone not reachable" is the one that tells you while the phone is 
 off. It cannot tell a cut-off phone from one that is switched off, has no signal or is asleep
 at night, so expect it to fire in those cases too.
 
-## 1. Switch the Firebase project to the Blaze plan
+## 1. Switch the Firebase project to the Blaze plan (server push only)
 
 Cloud Functions only run on the pay-as-you-go plan, called Blaze.
 
@@ -39,7 +71,7 @@ month (2 million function runs; this app uses about 3,000 a month for the reacha
 plus one per alert). Notifications themselves are free. Expect 0, at most a few cents for
 storing the function's files.
 
-## 2. Install the Firebase tools on your computer (once)
+## 2. Install the Firebase tools on your computer (server push only)
 
 1. Install Node.js 22 (LTS) from <https://nodejs.org>.
 2. In a terminal:
@@ -52,7 +84,7 @@ storing the function's files.
    `firebase login` opens the browser. Sign in with the Google account that owns the
    Firebase project.
 
-## 3. Deploy
+## 3. Deploy (server push only)
 
 In a terminal, in the folder of this repository, on the latest `main`:
 
@@ -88,14 +120,12 @@ Run the same `firebase deploy` command again whenever the `functions/` folder or
 
 ## 4. Switch notifications on
 
-On each parent's phone, with app version 0.7.0 or newer:
+On each parent's phone, with app version 0.8.0 or newer:
 
 1. Open the app. On the home screen, find the **Notifications** card.
 2. Switch on **Alerts from the children's phones** and answer **Allow** when Android asks.
 3. Switch on **Phone not reachable** as well if you want it.
 
-If the switch shows an error such as "permission denied", step 3 has not been done yet or
-did not finish.
 
 ## 5. Try it
 
@@ -105,8 +135,12 @@ Control**. The PIN screen appears, and within a few seconds the parent's phone s
 
 ## If something does not arrive
 
-- **Build > Functions > Logs** in the Firebase console shows each run and any error.
 - On the parent's phone, check that Android allows notifications for Parental Control, and
   that the **Alerts** category is not silenced.
+- Check that "Watching for alerts" is shown in the status bar (unless you hid it). If not,
+  open the app once.
+- Set the app's battery use to **Unrestricted**, see above.
+- With server push: **Build > Functions > Logs** in the Firebase console shows each run and
+  any error.
 - The functions run in the region `europe-west1`. To change it, edit the `region` line near
   the top of `functions/index.js` and deploy again.
