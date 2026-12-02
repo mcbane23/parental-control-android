@@ -1,6 +1,11 @@
 package com.mcbane23.parentalcontrol.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -24,9 +30,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,9 +43,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.mcbane23.parentalcontrol.child.LocationPermissions
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.Zone
@@ -46,10 +60,13 @@ import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlin.math.roundToInt
 
 /** The zone being added or changed. It has no position until the map is tapped. */
@@ -78,6 +95,8 @@ fun ZonesScreen(
     zones: List<Zone>,
     location: ChildLocation?,
     busy: Boolean,
+    /** Off in the demo, whose made-up family lives far from wherever this phone is. */
+    useMyPosition: Boolean,
     onSave: (Zone) -> Unit,
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
@@ -87,9 +106,48 @@ fun ZonesScreen(
     var fit by remember { mutableIntStateOf(0) }
     val editing = draft
 
+    // Where this (the parent's) phone is: a new zone and an empty map start there.
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var myPlace by remember { mutableStateOf<GeoPoint?>(null) }
+    // Set while the zone being drawn waits to be put where this phone is.
+    var placeAtMine by remember { mutableStateOf(false) }
+    val locate = { scope.launch { ownPosition(context)?.let { myPlace = it } } }
+    val askPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted.values.any { it }) {
+            locate()
+        } else {
+            placeAtMine = false
+        }
+    }
+    val locateOrAsk = {
+        if (LocationPermissions.hasForeground(context)) {
+            locate()
+        } else {
+            askPermission.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (useMyPosition && canManage) locateOrAsk()
+    }
+    LaunchedEffect(myPlace, placeAtMine) {
+        val place = myPlace
+        val current = draft
+        if (placeAtMine && place != null && current != null) {
+            draft = current.copy(latitude = place.latitude, longitude = place.longitude)
+            placeAtMine = false
+            fit++
+        }
+    }
+
     BackHandler {
         if (draft != null) {
             draft = null
+            placeAtMine = false
             fit++
         } else {
             onBack()
@@ -104,7 +162,9 @@ fun ZonesScreen(
                 highlightId = null,
                 location = location,
                 childName = child.name,
-                fitKey = fit to zones.map { it.shapeKey },
+                // With nothing to show yet, the map moves once this phone's position is known.
+                fitKey = Triple(fit, zones.map { it.shapeKey }, myPlace != null && zones.isEmpty() && location == null),
+                fallback = myPlace,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
             Column(
@@ -131,6 +191,7 @@ fun ZonesScreen(
                         onClick = if (canManage) {
                             {
                                 draft = ZoneDraft(zone.id, zone.name, zone.latitude, zone.longitude, zone.radiusMeters)
+                                placeAtMine = false
                                 fit++
                             }
                         } else {
@@ -165,8 +226,17 @@ fun ZonesScreen(
                     if (zones.size < Zones.MAX_ZONES) {
                         Button(
                             onClick = {
-                                // Start where the child is now: most zones are places the child goes to.
-                                draft = ZoneDraft("", "", location?.latitude, location?.longitude, Zones.DEFAULT_RADIUS)
+                                // Start where this phone is, or else where the child is now.
+                                val mine = myPlace
+                                draft = ZoneDraft(
+                                    id = "",
+                                    name = "",
+                                    latitude = mine?.latitude ?: location?.latitude,
+                                    longitude = mine?.longitude ?: location?.longitude,
+                                    radiusMeters = Zones.DEFAULT_RADIUS,
+                                )
+                                // Still waiting for this phone's position: use it when it arrives.
+                                placeAtMine = useMyPosition && mine == null && location == null
                                 fit++
                             },
                             enabled = !busy,
@@ -190,6 +260,7 @@ fun ZonesScreen(
     } else {
         val close: () -> Unit = {
             draft = null
+            placeAtMine = false
             fit++
         }
         val drawn = editing.toZone()
@@ -233,8 +304,23 @@ fun ZonesScreen(
                     fitKey = fit,
                     fitOnlyId = editing.id.takeIf { drawn != null },
                     modifier = Modifier.fillMaxSize(),
-                    onTap = { lat, lng -> draft = editing.copy(latitude = lat, longitude = lng) },
+                    fallback = myPlace,
+                    onTap = { lat, lng ->
+                        placeAtMine = false
+                        draft = editing.copy(latitude = lat, longitude = lng)
+                    },
                 )
+                if (useMyPosition) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            placeAtMine = true
+                            locateOrAsk()
+                        },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                    ) {
+                        Icon(Icons.Filled.LocationOn, contentDescription = "Put the zone where I am")
+                    }
+                }
                 Surface(
                     color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -281,6 +367,7 @@ fun ZonesScreen(
  *
  * @param highlightId the zone drawn in full colour; the others are faint. Null draws all in full.
  * @param fitKey when this changes the map moves to show everything, or only [fitOnlyId]
+ * @param fallback where the map goes when there is nothing else to show
  * @param onTap called with the latitude and longitude of a tap
  */
 @Composable
@@ -292,18 +379,22 @@ fun ZoneMap(
     fitKey: Any,
     modifier: Modifier = Modifier,
     fitOnlyId: String? = null,
+    fallback: GeoPoint? = null,
     onTap: ((Double, Double) -> Unit)? = null,
 ) {
     val strong = MaterialTheme.colorScheme.primary.toArgb()
     val faint = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     AndroidView(
-        modifier = modifier,
+        // The map view draws past its own edges while it is moved; keep it off its neighbours.
+        modifier = modifier.clipToBounds(),
         factory = { ctx ->
             // OpenStreetMap asks every app to identify itself when loading map tiles.
             Configuration.getInstance().userAgentValue = ctx.packageName
             MapView(ctx).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(true)
+                // Two fingers zoom; the built-in buttons would sit on top of the map.
+                zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                 controller.setZoom(3.0)
             }
         },
@@ -352,7 +443,7 @@ fun ZoneMap(
             }
             if (map.tag != fitKey) {
                 map.tag = fitKey
-                map.showAll(shown)
+                map.showAll(if (shown.isEmpty()) listOfNotNull(fallback) else shown)
             }
             map.invalidate()
         },
@@ -372,4 +463,15 @@ private fun MapView.showAll(points: List<GeoPoint>) {
         }
     }
     if (width > 0 && height > 0) move() else addOnFirstLayoutListener { _, _, _, _, _ -> move() }
+}
+
+/** Where this phone is right now, or null when Android cannot or may not tell. */
+@SuppressLint("MissingPermission") // Checked first.
+private suspend fun ownPosition(context: Context): GeoPoint? {
+    if (!LocationPermissions.hasForeground(context)) return null
+    val client = LocationServices.getFusedLocationProviderClient(context)
+    val location = runCatching {
+        client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null).await()
+    }.getOrNull() ?: runCatching { client.lastLocation.await() }.getOrNull()
+    return location?.let { GeoPoint(it.latitude, it.longitude) }
 }

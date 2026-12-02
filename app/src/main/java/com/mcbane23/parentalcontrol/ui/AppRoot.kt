@@ -148,6 +148,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         zones = state.childZones,
                         location = state.childLocation,
                         busy = state.busy,
+                        useMyPosition = !state.demo,
                         onSave = viewModel::saveZone,
                         onDelete = viewModel::deleteZone,
                         onBack = viewModel::closeZones,
