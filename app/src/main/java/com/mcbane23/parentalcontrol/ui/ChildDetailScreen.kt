@@ -40,6 +40,7 @@ import com.mcbane23.parentalcontrol.data.DeviceStatus
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.RuleEngine
 import java.util.UUID
+import com.mcbane23.parentalcontrol.data.Zone
 
 /** The dialog that is open, if any. */
 private sealed interface Editing {
@@ -68,6 +69,8 @@ fun ChildDetailScreen(
     onSetAppRule: (String, String?, Int?) -> Unit,
     onSaveGroup: (AppGroup) -> Unit,
     onDeleteGroup: (String) -> Unit,
+    zones: List<Zone>,
+    onOpenZones: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -77,7 +80,7 @@ fun ChildDetailScreen(
         header = { AppHeader(title = child.name, onBack = onBack) },
         first = {
             item { StatusCard(status) }
-            item { LocationCard(child.name, location, canManage, busy, onRefreshLocation) }
+            item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones, onOpenZones) }
             item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
             if (alerts.isNotEmpty()) {
                 item { AlertsCard(alerts) }

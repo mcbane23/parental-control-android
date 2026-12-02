@@ -36,9 +36,17 @@ const TEXTS = {
     title: (name) => `${name}: parent PIN was used`,
     body: 'Protected settings were opened with the parent PIN.',
   },
+  ZONE_ENTER: {
+    title: (name, zone) => `${name}: arrived at ${zone}`,
+    body: (zone) => `The phone entered the zone ${zone}.`,
+  },
+  ZONE_EXIT: {
+    title: (name, zone) => `${name}: left ${zone}`,
+    body: (zone) => `The phone left the zone ${zone}.`,
+  },
 };
 
-/** The valid events of a reports/alerts document, as [{type, at}]. */
+/** The valid events of a reports/alerts document, as [{type, at, zone?}]. */
 function readEvents(data) {
   const events = data && Array.isArray(data.events) ? data.events : [];
   return events.filter((e) => e && typeof e.type === 'string' && typeof e.at === 'number');
@@ -66,13 +74,15 @@ function ago(ms) {
 }
 
 /** Title and body for one alert, or null for a type this version does not know. */
-function alertMessage(type, childName, atMillis, nowMillis) {
+function alertMessage(type, childName, atMillis, nowMillis, zone) {
   const text = TEXTS[type];
   if (!text) return null;
   const name = childName || 'Child phone';
+  const place = typeof zone === 'string' && zone.trim() ? zone : 'a zone';
   const age = nowMillis - atMillis;
-  const body = age > LATE_MS ? `${text.body} This happened ${ago(age)}.` : text.body;
-  return { title: text.title(name), body };
+  const plain = typeof text.body === 'function' ? text.body(place) : text.body;
+  const body = age > LATE_MS ? `${plain} This happened ${ago(age)}.` : plain;
+  return { title: text.title(name, place), body };
 }
 
 function unreachableMessage(childName, silentMs) {

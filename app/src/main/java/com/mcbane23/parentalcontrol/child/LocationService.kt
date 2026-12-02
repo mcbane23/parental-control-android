@@ -20,6 +20,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -35,18 +36,23 @@ import com.mcbane23.parentalcontrol.push.AlertWatchService
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.DeviceRepository
 import com.mcbane23.parentalcontrol.data.FamilyRepository
+import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.Role
+import com.mcbane23.parentalcontrol.data.Zone
+import com.mcbane23.parentalcontrol.data.ZoneTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 /**
- * Shares the child phone's position with the family.
+ * Shares the child phone's position with the family, and tells the family when the phone
+ * enters or leaves one of the zones a parent drew for it.
  *
  * It runs as a foreground service with a permanent notification, which is what lets
  * Android keep delivering locations while the app is not on screen. On a parent's
@@ -62,9 +68,12 @@ class LocationService : Service() {
     private var familyId: String? = null
     private var childUid: String? = null
 
+    /** Null until the zones were read for the first time. */
+    private var zones: List<Zone>? = null
+
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            result.lastLocation?.let(::publish)
+            result.lastLocation?.let { publish(it) }
         }
     }
 
@@ -120,8 +129,13 @@ class LocationService : Service() {
         val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, INTERVAL_MS)
             .setMinUpdateIntervalMillis(MIN_INTERVAL_MS)
             .build()
+        scope.launch {
+            devices?.zones(familyId!!, childUid!!)
+                ?.retryWhen { _, _ -> delay(RETRY_MS); true }
+                ?.collect { zones = it }
+        }
         client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-        runCatching { client.lastLocation.await() }.getOrNull()?.let(::publish)
+        runCatching { client.lastLocation.await() }.getOrNull()?.let { publish(it) }
 
         // A parent tapping "Refresh" writes a new request time; answer with a precise fix.
         val serviceStart = System.currentTimeMillis()
@@ -131,9 +145,46 @@ class LocationService : Service() {
                 if (requestedAt > serviceStart - STALE_REQUEST_MS) {
                     runCatching {
                         client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()
-                    }.getOrNull()?.let(::publish)
+                    }.getOrNull()?.let { publish(it) }
                 }
             }
+    }
+
+    /**
+     * Compares a position with the zones and reports each zone that was entered or left.
+     * A crossing seen for the first time is checked at once with a fresh, precise position,
+     * so the alert does not wait two minutes for the next regular one.
+     */
+    @SuppressLint("MissingPermission") // Checked in onStartCommand.
+    private fun checkZones(location: Location, mayConfirm: Boolean) {
+        val list = zones ?: return
+        if (System.currentTimeMillis() - location.time > ZoneTracker.MAX_AGE_MS) return
+        val prefs = getSharedPreferences(ZONE_PREFS, Context.MODE_PRIVATE)
+        val update = ZoneTracker.update(
+            zones = list,
+            states = ZoneTracker.decode(prefs.getString(KEY_ZONE_STATES, "").orEmpty()),
+            latitude = location.latitude,
+            longitude = location.longitude,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+        )
+        prefs.edit().putString(KEY_ZONE_STATES, ZoneTracker.encode(update.states)).apply()
+        for (event in update.events) {
+            Alerts.log(
+                this,
+                if (event.entered) AlertType.ZONE_ENTER else AlertType.ZONE_EXIT,
+                zone = event.zone.name,
+            )
+        }
+        if (update.needsConfirmation && mayConfirm) {
+            scope.launch {
+                val precise = CurrentLocationRequest.Builder()
+                    .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+                    .setMaxUpdateAgeMillis(0)
+                    .build()
+                runCatching { client.getCurrentLocation(precise, null).await() }.getOrNull()
+                    ?.let { publish(it, mayConfirm = false) }
+            }
+        }
     }
 
     private enum class Connection { OK, RETRY, NOT_A_CHILD }
@@ -151,9 +202,10 @@ class LocationService : Service() {
         return Connection.OK
     }
 
-    private fun publish(location: Location) {
+    private fun publish(location: Location, mayConfirm: Boolean = true) {
         val family = familyId ?: return
         val uid = childUid ?: return
+        checkZones(location, mayConfirm)
         val battery = getSystemService(BatteryManager::class.java)
             ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             ?.takeIf { it in 0..100 }
@@ -197,6 +249,8 @@ class LocationService : Service() {
         private const val MIN_INTERVAL_MS = 60_000L
         private const val RETRY_MS = 30_000L
         private const val STALE_REQUEST_MS = 120_000L
+        private const val ZONE_PREFS = "zones"
+        private const val KEY_ZONE_STATES = "states"
 
         /** Starts sharing if the permission is there. Safe to call repeatedly. */
         fun start(context: Context) {

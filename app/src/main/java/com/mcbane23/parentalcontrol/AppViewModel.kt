@@ -24,6 +24,8 @@ import com.mcbane23.parentalcontrol.data.PushRepository
 import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.UserProfile
+import com.mcbane23.parentalcontrol.data.Zone
+import com.mcbane23.parentalcontrol.data.Zones
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.util.UUID
 
 sealed interface Screen {
     data object Loading : Screen
@@ -47,6 +50,8 @@ sealed interface Screen {
     data class ParentHome(val family: Family, val myUid: String) : Screen
     /** A parent looking at one child: usage, limits and blocked apps. */
     data class ChildDetail(val family: Family, val myUid: String, val child: Member) : Screen
+    /** A parent looking at, or drawing, the zones of one child phone on a map. */
+    data class ChildZones(val family: Family, val myUid: String, val child: Member) : Screen
     data class ChildHome(val family: Family, val myUid: String) : Screen
 }
 
@@ -66,6 +71,7 @@ data class UiState(
     val childRules: ChildRules = ChildRules(),
     val childLocation: ChildLocation? = null,
     val childAlerts: List<Alert> = emptyList(),
+    val childZones: List<Zone> = emptyList(),
 )
 
 class AppViewModel(
@@ -173,6 +179,36 @@ class AppViewModel(
         val detail = _state.value.screen as? Screen.ChildDetail ?: return
         stopWatchingChild()
         _state.update { it.copy(screen = Screen.ParentHome(detail.family, detail.myUid)) }
+    }
+
+    fun openZones() {
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return
+        _state.update { it.copy(screen = Screen.ChildZones(detail.family, detail.myUid, detail.child)) }
+    }
+
+    fun closeZones() {
+        val zones = _state.value.screen as? Screen.ChildZones ?: return
+        _state.update { it.copy(screen = Screen.ChildDetail(zones.family, zones.myUid, zones.child)) }
+    }
+
+    /** Adds a zone, or changes the one with the same id. */
+    fun saveZone(zone: Zone) = launchAction {
+        if (updateDemoChild { it.copy(zones = Demo.withZone(it.zones, zone)) }) return@launchAction
+        val (family, child) = childOnScreen() ?: return@launchAction
+        val current = _state.value.childZones
+        val updated = when {
+            zone.id.isEmpty() -> current + zone.copy(id = UUID.randomUUID().toString())
+            current.any { it.id == zone.id } -> current.map { if (it.id == zone.id) zone else it }
+            else -> current + zone
+        }
+        check(updated.size <= Zones.MAX_ZONES) { "A phone can have up to ${Zones.MAX_ZONES} zones." }
+        requireDevices().setZones(family.id, child.uid, updated)
+    }
+
+    fun deleteZone(zoneId: String) = launchAction {
+        if (updateDemoChild { child -> child.copy(zones = child.zones.filter { it.id != zoneId }) }) return@launchAction
+        val (family, child) = childOnScreen() ?: return@launchAction
+        requireDevices().setZones(family.id, child.uid, _state.value.childZones.filter { it.id != zoneId })
     }
 
     fun setDailyLimit(minutes: Int?) = launchAction {
@@ -367,6 +403,11 @@ class AppViewModel(
                         .collect { alerts -> _state.update { it.copy(childAlerts = alerts) } }
                 }
                 launch {
+                    devices.zones(familyId, childUid)
+                        .catch { e -> _state.update { it.copy(error = e.message) } }
+                        .collect { zones -> _state.update { it.copy(childZones = zones) } }
+                }
+                launch {
                     devices.apps(familyId, childUid)
                         .catch { e -> _state.update { it.copy(error = e.message) } }
                         .collect { apps -> _state.update { it.copy(childApps = apps) } }
@@ -378,7 +419,7 @@ class AppViewModel(
     private fun stopWatchingChild() {
         childJob?.cancel()
         childJob = null
-        _state.update { it.copy(childStatus = null, childApps = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList()) }
+        _state.update { it.copy(childStatus = null, childApps = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList()) }
     }
 
     /**
@@ -387,10 +428,17 @@ class AppViewModel(
      */
     private fun updateDemoChild(change: (DemoChild) -> DemoChild): Boolean {
         if (!_state.value.demo) return false
-        val detail = _state.value.screen as? Screen.ChildDetail ?: return true
-        demoChildren = demoChildren.map { if (it.member.uid == detail.child.uid) change(it) else it }
-        demoChildren.firstOrNull { it.member.uid == detail.child.uid }?.let(::showDemoChild)
+        val (_, child) = childOnScreen() ?: return true
+        demoChildren = demoChildren.map { if (it.member.uid == child.uid) change(it) else it }
+        demoChildren.firstOrNull { it.member.uid == child.uid }?.let(::showDemoChild)
         return true
+    }
+
+    /** The child a parent is looking at, on the detail screen or on its zones. */
+    private fun childOnScreen(): Pair<Family, Member>? = when (val screen = _state.value.screen) {
+        is Screen.ChildDetail -> screen.family to screen.child
+        is Screen.ChildZones -> screen.family to screen.child
+        else -> null
     }
 
     private fun showDemoChild(child: DemoChild) {
@@ -401,6 +449,7 @@ class AppViewModel(
                 childRules = child.rules,
                 childLocation = child.location,
                 childAlerts = child.alerts,
+                childZones = child.zones,
             )
         }
     }

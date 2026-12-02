@@ -17,13 +17,14 @@ import kotlinx.coroutines.tasks.await
  * Firestore layout, under families/{familyId}/devices/{childUid}:
  *  - (the document itself)  -> lastSeen, day, usedTodayMs, usageAccess, accessibility,
  *                              locationAccess, deviceAdmin, mobileData
- *  - reports/alerts         -> events: [ { type, at } ], the latest alerts, oldest first
+ *  - reports/alerts         -> events: [ { type, at, zone? } ], the latest alerts, oldest first
  *  - reports/usage          -> day, apps: { package: { label, ms } }
  *  - reports/location       -> lat, lng, accuracy, time, battery
  *  - settings/locate        -> at (a parent asking for a fresh position)
  *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
  *                              groups: { id: { name, limitMinutes } }, requireMobileData,
  *                              pinSalt, pinHash
+ *  - settings/zones         -> zones: [ { id, name, lat, lng, radius } ]
  *
  * Usage and rules each live in a single document so that a sync is one write, not one per app.
  */
@@ -43,6 +44,9 @@ class DeviceRepository(private val db: FirebaseFirestore) {
 
     private fun alertsDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("reports").document("alerts")
+
+    private fun zonesDoc(familyId: String, childUid: String) =
+        device(familyId, childUid).collection("settings").document("zones")
 
     private fun rulesDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("settings").document("rules")
@@ -183,7 +187,15 @@ class DeviceRepository(private val db: FirebaseFirestore) {
     /** Called on the child phone with its whole alert list. Queued by Firestore when offline. */
     fun reportAlerts(familyId: String, childUid: String, alerts: List<Alert>) {
         alertsDoc(familyId, childUid).set(
-            mapOf("events" to alerts.map { mapOf("type" to it.type.name, "at" to it.timeMillis) }),
+            mapOf(
+                "events" to alerts.map { alert ->
+                    buildMap<String, Any> {
+                        put("type", alert.type.name)
+                        put("at", alert.timeMillis)
+                        alert.zone?.let { put("zone", it) }
+                    }
+                },
+            ),
         )
     }
 
@@ -195,9 +207,46 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 val fields = value as? Map<*, *> ?: return@mapNotNull null
                 val type = AlertType.entries.firstOrNull { it.name == fields["type"] }
                 val time = (fields["at"] as? Number)?.toLong()
-                if (type != null && time != null) Alert(type, time) else null
+                if (type != null && time != null) Alert(type, time, fields["zone"] as? String) else null
             }.sortedByDescending { it.timeMillis }
         }
+
+    /** The zones a parent drew for this child phone, in the order they were added. */
+    fun zones(familyId: String, childUid: String): Flow<List<Zone>> =
+        zonesDoc(familyId, childUid).snapshots { doc ->
+            val zones = doc.get("zones") as? List<*> ?: emptyList<Any>()
+            zones.mapNotNull { value ->
+                val fields = value as? Map<*, *> ?: return@mapNotNull null
+                val id = fields["id"] as? String ?: return@mapNotNull null
+                val lat = (fields["lat"] as? Number)?.toDouble() ?: return@mapNotNull null
+                val lng = (fields["lng"] as? Number)?.toDouble() ?: return@mapNotNull null
+                Zone(
+                    id = id,
+                    name = fields["name"]?.toString().orEmpty(),
+                    latitude = lat,
+                    longitude = lng,
+                    radiusMeters = ((fields["radius"] as? Number)?.toInt() ?: Zones.DEFAULT_RADIUS)
+                        .coerceIn(Zones.MIN_RADIUS, Zones.MAX_RADIUS),
+                )
+            }
+        }
+
+    /** Replaces the whole list: it is short, and one document keeps it one read for the child phone. */
+    suspend fun setZones(familyId: String, childUid: String, zones: List<Zone>) {
+        zonesDoc(familyId, childUid).set(
+            mapOf(
+                "zones" to zones.map {
+                    mapOf(
+                        "id" to it.id,
+                        "name" to it.name,
+                        "lat" to it.latitude,
+                        "lng" to it.longitude,
+                        "radius" to it.radiusMeters,
+                    )
+                },
+            ),
+        ).await()
+    }
 
     suspend fun setRequireMobileData(familyId: String, childUid: String, required: Boolean) {
         rulesDoc(familyId, childUid)

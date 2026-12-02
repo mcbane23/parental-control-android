@@ -46,9 +46,13 @@ enum class AlertType {
     PIN_WRONG,
     /** The right PIN was entered; protected settings were open for a few minutes. */
     PIN_USED,
+    /** The phone arrived in a zone a parent drew on the map. */
+    ZONE_ENTER,
+    ZONE_EXIT,
 }
 
-data class Alert(val type: AlertType, val timeMillis: Long)
+/** @param zone for the two zone alerts: the name of the zone */
+data class Alert(val type: AlertType, val timeMillis: Long, val zone: String? = null)
 
 /** The child phone keeps its latest alerts in one short list. */
 object AlertLog {
@@ -56,13 +60,17 @@ object AlertLog {
 
     fun add(list: List<Alert>, alert: Alert): List<Alert> = (list + alert).takeLast(MAX)
 
-    fun encode(list: List<Alert>): String = list.joinToString(";") { "${it.type.name}|${it.timeMillis}" }
+    fun encode(list: List<Alert>): String = list.joinToString(";") {
+        val zone = it.zone?.let(Zones::cleanName)
+        if (zone.isNullOrEmpty()) "${it.type.name}|${it.timeMillis}" else "${it.type.name}|${it.timeMillis}|$zone"
+    }
 
     fun decode(text: String): List<Alert> = text.split(';').mapNotNull { entry ->
         val parts = entry.split('|')
         val type = AlertType.entries.firstOrNull { it.name == parts.getOrNull(0) }
         val time = parts.getOrNull(1)?.toLongOrNull()
-        if (type != null && time != null) Alert(type, time) else null
+        val zone = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
+        if (type != null && time != null) Alert(type, time, zone) else null
     }
 }
 
