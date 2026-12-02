@@ -42,7 +42,7 @@ project and are allowed to send notifications for it automatically.
 
 ## What gets sent
 
-A parent switches these on per phone, on the home screen under **Notifications**:
+A parent switches these on per phone, in the settings (the gear on the home screen) under **Notifications**:
 
 - **Alerts from the children's phones**: mobile data cut off, connected again, uninstall
   protection switched off, accessibility permission switched off, a protected settings screen
@@ -122,7 +122,7 @@ Run the same `firebase deploy` command again whenever the `functions/` folder or
 
 On each parent's phone, with app version 0.8.0 or newer:
 
-1. Open the app. On the home screen, find the **Notifications** card.
+1. Open the app. Tap the gear at the top right of the home screen and find the **Notifications** card.
 2. Switch on **Alerts from the children's phones** and answer **Allow** when Android asks.
 3. Switch on **Phone not reachable** as well if you want it.
 

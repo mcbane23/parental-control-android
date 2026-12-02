@@ -56,7 +56,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
 
     AppTheme {
         // The navy header screens draw behind the status bar and need light icons there.
-        val navyHeader = state.screen is Screen.ParentHome || state.screen is Screen.ChildDetail || state.screen is Screen.ChildZones ||
+        val navyHeader = state.screen is Screen.ParentHome || state.screen is Screen.ParentSettings || state.screen is Screen.ChildDetail || state.screen is Screen.ChildZones ||
             state.screen is Screen.ChildHome
         val dark = isSystemInDarkTheme()
         val view = LocalView.current
@@ -102,25 +102,49 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onPair = viewModel::pairChildDevice,
                         onBack = viewModel::backToWelcome,
                     )
-                    is Screen.ParentHome -> ParentHomeScreen(
-                        family = screen.family,
-                        myUid = screen.myUid,
-                        members = state.members,
-                        busy = state.busy,
-                        pairingCode = state.pairingCode,
-                        demo = state.demo,
-                        push = state.push,
-                        onSetPush = viewModel::setPushSettings,
-                        onDemo = viewModel::startDemo,
-                        onAddChild = { viewModel.createPairingCode(Role.CHILD) },
-                        onInviteParent = { viewModel.createPairingCode(Role.PARENT) },
-                        onDismissCode = viewModel::dismissPairingCode,
-                        onSetFullControl = viewModel::setFullControl,
-                        onOpenChild = viewModel::openChild,
-                        onSignOut = viewModel::backToWelcome,
-                    )
+                    is Screen.ParentHome -> {
+                        val code = state.pairingCode
+                        if (code != null) {
+                            PairingCodeScreen(code, demo = state.demo, onDone = viewModel::dismissPairingCode)
+                        } else {
+                            ParentHomeScreen(
+                                family = screen.family,
+                                myUid = screen.myUid,
+                                members = state.members,
+                                summaries = state.summaries,
+                                busy = state.busy,
+                                demo = state.demo,
+                                onDemo = viewModel::startDemo,
+                                onAddChild = { viewModel.createPairingCode(Role.CHILD) },
+                                onOpenChild = viewModel::openChild,
+                                onOpenSettings = viewModel::openSettings,
+                            )
+                        }
+                    }
+                    is Screen.ParentSettings -> {
+                        val code = state.pairingCode
+                        if (code != null) {
+                            PairingCodeScreen(code, demo = state.demo, onDone = viewModel::dismissPairingCode)
+                        } else {
+                            ParentSettingsScreen(
+                                family = screen.family,
+                                myUid = screen.myUid,
+                                members = state.members,
+                                busy = state.busy,
+                                demo = state.demo,
+                                push = state.push,
+                                onSetPush = viewModel::setPushSettings,
+                                onInviteParent = { viewModel.createPairingCode(Role.PARENT) },
+                                onSetFullControl = viewModel::setFullControl,
+                                onSignOut = viewModel::backToWelcome,
+                                onBack = viewModel::closeSettings,
+                            )
+                        }
+                    }
                     is Screen.ChildDetail -> ChildDetailScreen(
                         child = screen.child,
+                        tab = screen.tab,
+                        onSelectTab = viewModel::selectChildTab,
                         canManage = screen.family.ownerUid == screen.myUid ||
                             state.members.firstOrNull { it.uid == screen.myUid }?.fullControl == true,
                         status = state.childStatus,
@@ -133,8 +157,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSetRequireMobileData = viewModel::setRequireMobileData,
                         onSetParentPin = viewModel::setParentPin,
                         onSetDailyLimit = viewModel::setDailyLimit,
-                        onSetAppBlocked = viewModel::setAppBlocked,
-                        onSetAppRule = viewModel::setAppGroupAndLimit,
+                        onSetAppRule = viewModel::setAppRule,
                         onSaveGroup = viewModel::saveGroup,
                         onDeleteGroup = viewModel::deleteGroup,
                         zones = state.childZones,
@@ -149,6 +172,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         location = state.childLocation,
                         busy = state.busy,
                         useMyPosition = !state.demo,
+                        start = screen.start,
                         onSave = viewModel::saveZone,
                         onDelete = viewModel::deleteZone,
                         onBack = viewModel::closeZones,

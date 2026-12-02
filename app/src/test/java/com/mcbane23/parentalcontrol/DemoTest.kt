@@ -4,6 +4,8 @@ import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppGroups
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.Demo
+import com.mcbane23.parentalcontrol.data.DeviceCheck
+import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.RuleEngine
 import org.junit.Assert.assertEquals
@@ -92,6 +94,19 @@ class DemoTest {
         assertTrue(Demo.push.enabled)
         assertFalse(Demo.push.copy(alerts = false, unreachable = false).enabled)
         assertTrue(Demo.push.copy(alerts = false, unreachable = true).enabled)
+    }
+
+    @Test
+    fun homeScreenSummariesShowOneCalmAndOneTroubledChild() {
+        val summaries = Demo.summaries(children)
+        assertEquals(children.map { it.member.uid }.toSet(), summaries.keys)
+        val (mia, leo) = children.map { summaries.getValue(it.member.uid) }
+        assertEquals("Park", mia.zone?.name)
+        assertTrue(DeviceHealth.failed(mia.status!!).isEmpty())
+        assertEquals(null, leo.zone)
+        assertEquals(listOf(DeviceCheck.MOBILE_DATA), DeviceHealth.failed(leo.status!!))
+        assertFalse(DeviceHealth.silent(leo.status!!, now))
+        assertTrue(DeviceHealth.silent(leo.status!!, now + 2 * 60 * 60_000L))
     }
 
     @Test

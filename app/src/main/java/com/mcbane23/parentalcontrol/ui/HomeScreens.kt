@@ -1,24 +1,34 @@
 package com.mcbane23.parentalcontrol.ui
 
+import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -26,11 +36,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mcbane23.parentalcontrol.data.Alert
+import com.mcbane23.parentalcontrol.data.ChildSummary
+import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.Family
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.PairingCode
@@ -38,37 +56,48 @@ import com.mcbane23.parentalcontrol.data.PairingCodes
 import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
 
+/** Alerts shown on the home screen before "Show more" is tapped, and after. */
+private const val ALERTS_SHORT = 4
+private const val ALERTS_LONG = 20
+
+/**
+ * The parent's home screen: the children, each with a line about its phone, and what their
+ * phones reported lately. Everything that is set once lives behind the gear, in the settings.
+ */
 @Composable
 fun ParentHomeScreen(
     family: Family,
     myUid: String,
     members: List<Member>,
+    /** What each child phone last reported, by the child's uid. */
+    summaries: Map<String, ChildSummary>,
     busy: Boolean,
-    pairingCode: PairingCode?,
     /** Showing the made-up demo family. */
     demo: Boolean,
-    /** This phone's push notifications, and the parent changing them. */
-    push: PushSettings,
-    onSetPush: (PushSettings) -> Unit,
     onDemo: () -> Unit,
     onAddChild: () -> Unit,
-    onInviteParent: () -> Unit,
-    onDismissCode: () -> Unit,
-    onSetFullControl: (Member, Boolean) -> Unit,
     onOpenChild: (Member) -> Unit,
-    onSignOut: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val me = members.firstOrNull { it.uid == myUid }
-    val iAmOwner = family.ownerUid == myUid
-    val canManage = iAmOwner || me?.fullControl == true
+    val canManage = family.ownerUid == myUid || me?.fullControl == true
     val children = members.filter { it.role == Role.CHILD }
     val parents = members.filter { it.role == Role.PARENT }
+    val alerts = children
+        .flatMap { child -> summaries[child.uid]?.alerts.orEmpty().map { child to it } }
+        .sortedByDescending { it.second.timeMillis }
+    var allAlerts by rememberSaveable { mutableStateOf(false) }
 
     AdaptivePanes(
         header = {
             AppHeader(
                 title = family.name,
                 subtitle = "${count(children.size, "child", "children")}, ${count(parents.size, "parent", "parents")}",
+                trailing = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                },
             )
         },
         first = {
@@ -94,28 +123,7 @@ fun ParentHomeScreen(
                 }
             }
             items(children, key = { it.uid }) { child ->
-                AppCard(onClick = { onOpenChild(child) }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Avatar(child.name)
-                        Column(Modifier.weight(1f)) {
-                            Text(child.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Tap to see usage and set limits.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                ChildCard(child, summaries[child.uid], onClick = { onOpenChild(child) })
             }
             if (canManage) {
                 item {
@@ -131,6 +139,143 @@ fun ParentHomeScreen(
                     }
                 }
             }
+        },
+        second = {
+            if (children.isNotEmpty()) {
+                item {
+                    SectionHeader("Recent alerts") {
+                        if (alerts.size > ALERTS_SHORT) {
+                            TextButton(onClick = { allAlerts = !allAlerts }) {
+                                Text(if (allAlerts) "Show less" else "Show more")
+                            }
+                        }
+                    }
+                }
+                item {
+                    AppCard {
+                        if (alerts.isEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                IconBubble(Icons.Filled.Notifications, tone = Tone.Neutral, size = 36.dp)
+                                Text(
+                                    "Nothing to report. Zone arrivals, protection changes and PIN use show up here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        alerts.take(if (allAlerts) ALERTS_LONG else ALERTS_SHORT).forEachIndexed { index, (child, alert) ->
+                            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            AlertRow(
+                                alert = alert,
+                                childName = child.name,
+                                modifier = Modifier.clickable { onOpenChild(child) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** One child on the home screen: what its phone did today, where it is, and whether to look. */
+@Composable
+private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit) {
+    val now = System.currentTimeMillis()
+    val status = summary?.status
+    val failed = status?.let(DeviceHealth::failed).orEmpty()
+    val silent = status != null && DeviceHealth.silent(status, now)
+    val line = when {
+        status == null -> "Waiting for the phone to finish setup"
+        failed.isNotEmpty() -> failed.first().short
+        silent -> "Last report ${relativeTime(status.lastSeenMillis, now)}"
+        else -> listOfNotNull(
+            if (status.usedTodayMs >= 60_000) "${formatDuration(status.usedTodayMs)} today" else "Not used today",
+            summary?.zone?.let { "At ${it.name}" },
+        ).joinToString(" · ")
+    }
+    AppCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Avatar(child.name, tone = if (failed.isNotEmpty()) Tone.Attention else Tone.Accent)
+            Column(Modifier.weight(1f)) {
+                Text(child.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            when {
+                status == null -> StatusChip("Setup", Tone.Neutral)
+                failed.isNotEmpty() -> StatusChip("Check", Tone.Attention)
+                silent -> StatusChip("Offline", Tone.Neutral)
+                else -> StatusChip("OK", Tone.Good)
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** One alert with its age. With [childName] it also says whose phone it came from. */
+@Composable
+fun AlertRow(alert: Alert, modifier: Modifier = Modifier, childName: String? = null) {
+    Column(modifier.fillMaxWidth()) {
+        Text(describeAlert(alert), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            listOfNotNull(childName, relativeTime(alert.timeMillis, System.currentTimeMillis())).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** "5 minutes ago", "Yesterday". */
+fun relativeTime(millis: Long, nowMillis: Long): String =
+    DateUtils.getRelativeTimeSpanString(millis, nowMillis, DateUtils.MINUTE_IN_MILLIS).toString()
+
+/**
+ * What a parent sets once and rarely touches again: notifications on this phone, the other
+ * parents and what they may do, and signing out.
+ */
+@Composable
+fun ParentSettingsScreen(
+    family: Family,
+    myUid: String,
+    members: List<Member>,
+    busy: Boolean,
+    demo: Boolean,
+    /** This phone's push notifications, and the parent changing them. */
+    push: PushSettings,
+    onSetPush: (PushSettings) -> Unit,
+    onInviteParent: () -> Unit,
+    onSetFullControl: (Member, Boolean) -> Unit,
+    onSignOut: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val me = members.firstOrNull { it.uid == myUid }
+    val iAmOwner = family.ownerUid == myUid
+    val canManage = iAmOwner || me?.fullControl == true
+    val parents = members.filter { it.role == Role.PARENT }
+
+    AdaptivePanes(
+        header = { AppHeader(title = "Settings", subtitle = family.name, onBack = onBack) },
+        first = {
+            item { SectionHeader("This phone") }
             item { NotificationsCard(settings = push, demo = demo, busy = busy, onChange = onSetPush) }
         },
         second = {
@@ -185,70 +330,88 @@ fun ParentHomeScreen(
                     }
                 }
             }
+            item { SectionHeader("Account") }
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppVersion(Modifier.weight(1f).padding(start = 4.dp))
-                    TextButton(onClick = onSignOut, enabled = !busy) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (demo) "Exit demo" else "Sign out")
+                AppCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppVersion(Modifier.weight(1f))
+                        TextButton(onClick = onSignOut, enabled = !busy) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ExitToApp,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (demo) "Exit demo" else "Sign out")
+                        }
                     }
                 }
             }
         },
     )
+}
 
-    if (pairingCode != null) {
-        AlertDialog(
-            onDismissRequest = onDismissCode,
-            confirmButton = { TextButton(onClick = onDismissCode) { Text("Done") } },
-            title = {
-                Text(if (pairingCode.role == Role.CHILD) "Pair child's phone" else "Invite a parent")
-            },
-            text = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+/**
+ * The code that pairs a child's phone or invites another parent, on a screen of its own.
+ * A QR code for the same pairing belongs above the typed code here.
+ */
+@Composable
+fun PairingCodeScreen(
+    pairingCode: PairingCode,
+    demo: Boolean,
+    onDone: () -> Unit,
+) {
+    BackHandler(onBack = onDone)
+    val forChild = pairingCode.role == Role.CHILD
+    Column(Modifier.fillMaxSize()) {
+        AppHeader(title = if (forChild) "Add child's phone" else "Invite a parent", onBack = onDone)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    if (forChild) {
+                        "Open the app on your child's phone, choose \"This is my child's phone\" and type this code."
+                    } else {
+                        "The other parent signs in with Google, then types this code under \"Join one with an invite code\"."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        if (pairingCode.role == Role.CHILD) {
-                            "Open the app on your child's phone, choose \"This is my child's phone\" and type this code."
-                        } else {
-                            "The other parent signs in with Google, then types this code under \"Join one with an invite code\"."
-                        },
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            pairingCode.code,
-                            style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        )
-                    }
-                    Text(
-                        if (demo) {
-                            "This is a sample code from the demo. It does not pair a phone."
-                        } else {
-                            "The code works once and expires in ${PairingCodes.VALID_MINUTES} minutes."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        pairingCode.code,
+                        style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     )
                 }
-            },
-        )
+                Text(
+                    if (demo) {
+                        "This is a sample code from the demo. It does not pair a phone."
+                    } else {
+                        "The code works once and expires in ${PairingCodes.VALID_MINUTES} minutes."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(onClick = onDone, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                    Text("Done")
+                }
+            }
+        }
     }
 }
 

@@ -1,10 +1,8 @@
 package com.mcbane23.parentalcontrol.ui
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -127,32 +125,32 @@ private fun PinDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
 
 /** What the child phone reported about tampering, being cut off and zones, newest first. */
 @Composable
-fun AlertsCard(alerts: List<Alert>) {
+fun AlertsCard(
+    alerts: List<Alert>,
+    title: String = "Alerts",
+    max: Int = MAX_SHOWN,
+    /** Shown at the end of the heading, for example a way to the whole list. */
+    trailing: @Composable () -> Unit = {},
+) {
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CardHeader(Icons.Filled.Notifications, "Alerts")
-            alerts.take(MAX_SHOWN).forEach { alert ->
-                val time = DateUtils.getRelativeTimeSpanString(
-                    alert.timeMillis,
-                    System.currentTimeMillis(),
-                    DateUtils.MINUTE_IN_MILLIS,
+            CardHeader(Icons.Filled.Notifications, title, trailing = trailing)
+            if (alerts.isEmpty()) {
+                Text(
+                    "Nothing to report. Zone arrivals, protection changes and PIN use show up here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Column {
-                    Text(describe(alert), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        time.toString(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
+            alerts.take(max).forEach { alert -> AlertRow(alert) }
         }
     }
 }
 
-private const val MAX_SHOWN = 10
+private const val MAX_SHOWN = 30
 
-private fun describe(alert: Alert): String = when (alert.type) {
+/** One alert in a sentence, as the lists of alerts show it. */
+fun describeAlert(alert: Alert): String = when (alert.type) {
     AlertType.DATA_OFF -> "Mobile data was cut off away from Wi-Fi. Apps were locked."
     AlertType.DATA_ON -> "The phone was connected again. Apps were unlocked."
     AlertType.ADMIN_OFF -> "Uninstall protection was switched off."

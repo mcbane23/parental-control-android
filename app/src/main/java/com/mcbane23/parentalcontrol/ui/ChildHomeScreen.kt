@@ -256,30 +256,6 @@ fun ChildHomeScreen(
         }
 
         AppCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CardHeader(Icons.Filled.Lock, "Protection")
-                Text(
-                    if (rules.requireMobileData) {
-                        "Mobile data must stay on. Away from Wi-Fi, apps are locked while mobile data is " +
-                            "switched off or flight mode is on."
-                    } else {
-                        "Mobile data may be switched off."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    if (rules.pinSet) {
-                        "Removing or switching off this app needs the parent PIN."
-                    } else {
-                        "No parent PIN yet. A parent sets it from their own phone."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-
-        AppCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CardHeader(Icons.Filled.DateRange, "Today")
                 // Each group of apps has its own time. The ring is for the default group.
@@ -322,8 +298,9 @@ fun ChildHomeScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(group.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            val groupLeft = (group.limitMinutes * 60_000L - groupMs).coerceAtLeast(0L)
                             Text(
-                                "${formatDuration(groupMs)} of ${formatMinutes(group.limitMinutes)}",
+                                if (groupLeft > 0) "${formatDuration(groupLeft)} left" else "Time is up",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -360,6 +337,30 @@ fun ChildHomeScreen(
                         }
                     }
                 }
+            }
+        }
+
+        AppCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardHeader(Icons.Filled.Lock, "Protection")
+                Text(
+                    if (rules.requireMobileData) {
+                        "Mobile data must stay on. Away from Wi-Fi, apps are locked while mobile data is " +
+                            "switched off or flight mode is on."
+                    } else {
+                        "Mobile data may be switched off."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    if (rules.pinSet) {
+                        "Removing or switching off this app needs the parent PIN."
+                    } else {
+                        "No parent PIN yet. A parent sets it from their own phone."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
 
