@@ -55,8 +55,8 @@ class DemoTest {
     @Test
     fun changesKeepTheOtherRules() {
         val rules = children.first().rules
-        val changed = Demo.withAppRule(rules, "com.whatsapp", AppRule(blocked = true))
-        assertTrue(changed.apps.getValue("com.whatsapp").blocked)
+        val changed = Demo.withAppRule(rules, "com.roblox.client", AppRule(blocked = true))
+        assertTrue(changed.apps.getValue("com.roblox.client").blocked)
         assertEquals(rules.apps.size + 1, changed.apps.size)
         assertEquals(rules.dailyLimitMinutes, changed.dailyLimitMinutes)
 
