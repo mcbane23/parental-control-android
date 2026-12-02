@@ -20,6 +20,8 @@ Step 3 has started:
   groups with their own (usually larger) limit, and "always allowed". Each group has its
   own time, so using one up does not lock the others
 - The child phone enforces them with an accessibility service, also when offline
+- An app that is not allowed is covered at once by a full-screen message that names the app,
+  its group and the limit, and stays covered however often it is opened again
 
 - The child phone shares its location from a foreground service, and parents see it on an
   OpenStreetMap map with a refresh button

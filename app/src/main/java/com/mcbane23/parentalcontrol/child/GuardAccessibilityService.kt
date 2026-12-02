@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -26,6 +27,8 @@ import com.mcbane23.parentalcontrol.data.FamilyRepository
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.RuleEngine
 import com.mcbane23.parentalcontrol.data.SettingsGuard
+import com.mcbane23.parentalcontrol.ui.BlockMessage
+import com.mcbane23.parentalcontrol.ui.DEFAULT_GROUP_NAME
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,7 +44,7 @@ import kotlinx.coroutines.withContext
  * Runs on the child phone for as long as the accessibility permission is granted.
  *
  * It sees which app comes to the front, checks it against the parent's rules and covers
- * it with [BlockedActivity] when it is not allowed. It also reports usage to the family,
+ * it with [BlockOverlay] when it is not allowed. It also reports usage to the family,
  * locks apps while mobile data is switched off away from Wi-Fi, and asks for the parent
  * PIN on the settings screens that could remove or switch off this app.
  * On a parent's phone it does nothing.
@@ -58,6 +61,9 @@ class GuardAccessibilityService : AccessibilityService() {
     private var rulesLoaded = false
     private var apps: Map<String, String> = emptyMap()
     private var exempt: Set<String> = emptySet()
+
+    /** Packages whose screens say nothing about which app is in use: home screens and the system's own. */
+    private var neutral: Set<String> = SYSTEM_UI_PACKAGES
     private var usage: Map<String, Long> = emptyMap()
     private var usageReadAt = 0L
     private var lastReportAt = 0L
@@ -70,6 +76,10 @@ class GuardAccessibilityService : AccessibilityService() {
     private var otherAppLabels: Set<String> = emptySet()
     private var guardJob: Job? = null
     private var lastPinPromptAt = 0L
+
+    private val overlay = BlockOverlay(this, onOk = ::blockAcknowledged, onOpenNetwork = ::openNetworkSettings)
+    private var recheckJob: Job? = null
+    private var lastHomeAt = 0L
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = connectionChanged()
@@ -96,6 +106,17 @@ class GuardAccessibilityService : AccessibilityService() {
                 delay(TICK_MS)
             }
         }
+        // A much quicker look at the app in front, in case Android did not announce it.
+        scope.launch {
+            while (isActive) {
+                delay(WATCH_MS)
+                if (familyId == null || !screenOn()) continue
+                runCatching {
+                    refreshUsage(maxAgeMs = EVENT_USAGE_MAX_AGE_MS)
+                    checkFront()
+                }
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -104,10 +125,13 @@ class GuardAccessibilityService : AccessibilityService() {
         lastEventPackage = pkg
         lastEventClass = event.className?.toString()
         if (pkg in GUARDED_PACKAGES) watchSettings()
+        // Decide at once from the usage already known, so a blocked app is covered before it
+        // can be used. Then look again with fresh numbers, at whatever is in front by then.
+        runCatching { enforce(pkg) }
         scope.launch {
             runCatching {
                 refreshUsage(maxAgeMs = EVENT_USAGE_MAX_AGE_MS)
-                enforce(pkg)
+                checkFront()
             }
         }
     }
@@ -123,6 +147,7 @@ class GuardAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
+        overlay.hide()
         scope.cancel()
         super.onDestroy()
     }
@@ -136,8 +161,7 @@ class GuardAccessibilityService : AccessibilityService() {
         // The PIN unlock can run out while a protected settings screen is still open.
         guardSettings()
         // Limits can run out while an app stays open, so check the app in front on every tick.
-        val front = rootInActiveWindow?.packageName?.toString() ?: lastEventPackage
-        if (front != null) enforce(front)
+        checkFront()
         if (System.currentTimeMillis() - lastReportAt >= REPORT_MS) report()
     }
 
@@ -174,6 +198,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val launchable = UsageTracker.launchableApps(context)
         apps = launchable
         exempt = UsageTracker.exemptPackages(context)
+        neutral = UsageTracker.homePackages(context) + SYSTEM_UI_PACKAGES + packageName
         otherAppLabels = launchable
             .filterKeys { it != packageName && it !in GUARDED_PACKAGES }
             .values.toSet()
@@ -186,16 +211,99 @@ class GuardAccessibilityService : AccessibilityService() {
         usageReadAt = now
     }
 
+    // ---- Blocking apps ----
+
+    /** Why [pkg] may not be used right now, or null if it may. */
+    private fun blockReason(pkg: String): BlockReason? {
+        if (pkg !in apps || pkg in exempt) return null
+        if (dataLocked) return BlockReason.MOBILE_DATA_OFF
+        return RuleEngine.check(pkg, rules, usage, apps.keys - exempt)
+    }
+
+    /** Covers [pkg] with the block screen if it is not allowed, and takes the screen away if it is. */
     private fun enforce(pkg: String) {
         if (familyId == null) return
-        if (pkg !in apps || pkg in exempt) return
-        val reason = if (dataLocked) {
-            BlockReason.MOBILE_DATA_OFF
-        } else {
-            RuleEngine.check(pkg, rules, usage, apps.keys - exempt) ?: return
+        // The home screen coming up after a block, or our own screens, must not clear the message.
+        if (pkg in neutral) return
+        // Dialogs, keyboards and other pieces of the system are not apps the child opened.
+        if (pkg !in apps && pkg !in exempt) return
+        val reason = blockReason(pkg)
+        if (reason == null) {
+            overlay.hide()
+            return
         }
+        // Cover the app first and only then send it away: the message is there at once, and
+        // the app cannot be used even if Android is slow or unwilling to close it.
+        val label = apps[pkg] ?: pkg
+        val groupName = groupNameFor(pkg, reason)
+        val limit = limitFor(pkg, reason)
+        val covered = overlay.show(reason, BlockMessage.of(reason, label, groupName, limit))
+        pressHome()
+        if (!covered) startActivity(BlockedActivity.intent(this, label, reason, groupName, limit))
+        recheckSoon(AFTER_BLOCK_DELAYS_MS)
+    }
+
+    /** The group named on the block screen: the one whose shared time ran out. */
+    private fun groupNameFor(pkg: String, reason: BlockReason): String? = when (reason) {
+        BlockReason.GROUP_LIMIT -> rules.groups.firstOrNull { it.id == RuleEngine.groupOf(pkg, rules) }?.name
+        // With no other groups there is just "screen time", and nothing to tell apart.
+        BlockReason.DAILY_LIMIT -> DEFAULT_GROUP_NAME.takeIf { rules.groups.isNotEmpty() }
+        else -> null
+    }
+
+    private fun limitFor(pkg: String, reason: BlockReason): Int? = when (reason) {
+        BlockReason.APP_LIMIT -> rules.apps[pkg]?.limitMinutes
+        BlockReason.GROUP_LIMIT -> rules.groups.firstOrNull { it.id == RuleEngine.groupOf(pkg, rules) }?.limitMinutes
+        BlockReason.DAILY_LIMIT -> rules.dailyLimitMinutes
+        else -> null
+    }
+
+    private fun pressHome() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHomeAt < HOME_GAP_MS) return
+        lastHomeAt = now
         performGlobalAction(GLOBAL_ACTION_HOME)
-        startActivity(BlockedActivity.intent(this, apps[pkg] ?: pkg, reason))
+    }
+
+    /** The apps on screen right now, the one in use first. Split screen shows more than one. */
+    private fun frontApps(): List<String> {
+        val appWindows = runCatching { windows }.getOrDefault(emptyList())
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.isActive || it.isFocused }
+        val found = appWindows.mapNotNull { it.root?.packageName?.toString() }.distinct()
+        if (found.isNotEmpty()) return found
+        return listOfNotNull(rootInActiveWindow?.packageName?.toString() ?: lastEventPackage)
+    }
+
+    /**
+     * Checks what is really on screen, whatever Android has or has not announced. This is
+     * what catches an app that came back after being sent away, or that slipped in while
+     * several screens changed at once.
+     */
+    private fun checkFront() {
+        val front = frontApps()
+        enforce(front.firstOrNull { blockReason(it) != null } ?: front.firstOrNull() ?: return)
+    }
+
+    private fun recheckSoon(delaysMs: List<Long>) {
+        recheckJob?.cancel()
+        recheckJob = scope.launch {
+            for (wait in delaysMs) {
+                delay(wait)
+                runCatching { checkFront() }
+            }
+        }
+    }
+
+    /** OK on the block screen: go to the home screen, and make sure the app really went away. */
+    private fun blockAcknowledged() {
+        lastHomeAt = 0L
+        pressHome()
+        recheckSoon(AFTER_OK_DELAYS_MS)
+    }
+
+    private fun openNetworkSettings() {
+        runCatching { startActivity(BlockedActivity.networkSettingsIntent(this)) }
     }
 
     // ---- Mobile data lock ----
@@ -222,6 +330,8 @@ class GuardAccessibilityService : AccessibilityService() {
         if (locked == dataLocked) return
         dataLocked = locked
         Alerts.log(this, if (locked) AlertType.DATA_OFF else AlertType.DATA_ON)
+        // Connected again: the lock screen has nothing left to say.
+        if (!locked && overlay.reason == BlockReason.MOBILE_DATA_OFF) overlay.hide()
         if (locked && screenOn()) {
             startActivity(BlockedActivity.intent(this, "", BlockReason.MOBILE_DATA_OFF))
         }
@@ -301,6 +411,15 @@ class GuardAccessibilityService : AccessibilityService() {
         const val TICK_MS = 30_000L
         const val REPORT_MS = 120_000L
         const val EVENT_USAGE_MAX_AGE_MS = 15_000L
+
+        const val WATCH_MS = 2_000L
+        const val HOME_GAP_MS = 400L
+        /** After a block: is the app really gone? Opening it again and again can outrun one check. */
+        val AFTER_BLOCK_DELAYS_MS = listOf(300L, 500L, 800L, 1_500L)
+        /** After OK the app needs a moment to leave; looking too early would only show the message again. */
+        val AFTER_OK_DELAYS_MS = listOf(800L, 1_000L, 1_500L)
+
+        val SYSTEM_UI_PACKAGES = setOf("android", "com.android.systemui")
 
         const val SETTLE_MS = 500L
         const val CONFIRM_MS = 4_000L
