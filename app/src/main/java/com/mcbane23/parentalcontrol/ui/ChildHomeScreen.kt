@@ -1,6 +1,7 @@
 package com.mcbane23.parentalcontrol.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -76,6 +77,11 @@ fun ChildHomeScreen(
     ) { resumes++ }
     val askBackground = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
+    ) { resumes++ }
+    // Android closes its "activate device admin" screen at once when it is started as a new
+    // task, so this one is launched from the activity itself.
+    val askAdmin = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
     ) { resumes++ }
 
     LaunchedEffect(resumes) {
@@ -182,9 +188,16 @@ fun ChildHomeScreen(
                 icon = Icons.Filled.Lock,
                 title = "4. Uninstall protection",
                 body = "Stops the app from being uninstalled from this phone. Tap Activate on the next screen. " +
-                    "If the parent PIN is asked for first, enter it and tap this button again.",
+                    "If the parent PIN is asked for first, enter it and tap this button again.\n\n" +
+                    "If nothing opens: tap Device admin apps, choose Parental Control and switch it on. " +
+                    "The rules and location work without this step too.",
                 button = "Switch on protection",
-                onClick = { context.open(AdminReceiver.activationIntent(context)) },
+                onClick = {
+                    runCatching { askAdmin.launch(AdminReceiver.activationIntent(context)) }
+                        .onFailure { context.openDeviceAdminApps() }
+                },
+                secondButton = "Device admin apps",
+                onSecondClick = { context.openDeviceAdminApps() },
             )
         }
 
@@ -328,6 +341,11 @@ private fun Context.openAppInfo() {
     open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 }
 
-private fun Context.open(intent: Intent) {
-    runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+/** The system's list of device admin apps, or the security settings where it is found. */
+private fun Context.openDeviceAdminApps() {
+    val list = Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.DeviceAdminSettings"))
+    if (!open(list) && !open(Intent(Settings.ACTION_SECURITY_SETTINGS))) open(Intent(Settings.ACTION_SETTINGS))
 }
+
+private fun Context.open(intent: Intent): Boolean =
+    runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
