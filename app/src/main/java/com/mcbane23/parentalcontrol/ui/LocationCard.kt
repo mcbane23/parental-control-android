@@ -57,7 +57,8 @@ fun LocationCard(
             CardHeader(Icons.Filled.LocationOn, "Location")
             if (location == null) {
                 Text(
-                    "No position yet. It appears once location is allowed on the child's phone.",
+                    "No position yet. The child's phone has not found one. Tap Refresh. If it stays empty, " +
+                        "check that Location is switched on in that phone's settings.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

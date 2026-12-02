@@ -183,6 +183,17 @@ fun ChildHomeScreen(
             }
         }
 
+        if (status != null && status.locationAccess && !status.locationOn) {
+            SetupCard(
+                icon = Icons.Filled.LocationOn,
+                title = "Location is switched off",
+                body = "Location is switched off in this phone's settings, so its position cannot be " +
+                    "shared. Switch it on. If there is a Location accuracy setting, switch that on too.",
+                button = "Open location settings",
+                onClick = { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+            )
+        }
+
         if (status != null && !status.deviceAdmin) {
             SetupCard(
                 icon = Icons.Filled.Lock,

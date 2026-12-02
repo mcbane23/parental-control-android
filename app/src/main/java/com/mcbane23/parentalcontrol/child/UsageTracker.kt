@@ -135,6 +135,7 @@ object UsageTracker {
             locationAccess = LocationPermissions.hasAll(context),
             deviceAdmin = AdminReceiver.isActive(context),
             mobileData = Connectivity.read(context).mobileDataUsable,
+            locationOn = LocationPermissions.isSwitchedOn(context),
         )
         val list = counted.map { AppUsage(it, apps.getValue(it), usage[it] ?: 0L) }
         return Snapshot(status, list, usage)

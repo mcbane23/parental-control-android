@@ -12,7 +12,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.IntentFilter
 import android.location.Location
+import android.location.LocationManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -20,6 +22,8 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import android.os.CancellationSignal
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -48,7 +52,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * Shares the child phone's position with the family, and tells the family when the phone
@@ -63,6 +70,19 @@ class LocationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var client: FusedLocationProviderClient
     private var started = false
+
+    /** Whether a position was sent to the family since the service started. */
+    private var published = false
+    private var locating = false
+
+    /** The phone's Location switch was flipped: say so in the notice, and look again. */
+    private val switchReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!LocationPermissions.isSwitchedOn(this@LocationService)) published = false
+            showNotification()
+            locateNow()
+        }
+    }
 
     private var devices: DeviceRepository? = null
     private var familyId: String? = null
@@ -80,6 +100,12 @@ class LocationService : Service() {
     override fun onCreate() {
         super.onCreate()
         client = LocationServices.getFusedLocationProviderClient(this)
+        ContextCompat.registerReceiver(
+            this,
+            switchReceiver,
+            IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -105,11 +131,15 @@ class LocationService : Service() {
         if (!started) {
             started = true
             scope.launch { share() }
+        } else if (!published) {
+            // The app was opened again and there is still no position: look once more.
+            locateNow()
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(switchReceiver) }
         client.removeLocationUpdates(callback)
         scope.cancel()
         super.onDestroy()
@@ -136,6 +166,8 @@ class LocationService : Service() {
         }
         client.requestLocationUpdates(request, callback, Looper.getMainLooper())
         runCatching { client.lastLocation.await() }.getOrNull()?.let { publish(it) }
+        // The regular updates can take minutes to bring the first position, so ask for one now.
+        locateNow()
 
         // A parent tapping "Refresh" writes a new request time; answer with a precise fix.
         val serviceStart = System.currentTimeMillis()
@@ -143,9 +175,7 @@ class LocationService : Service() {
             ?.catch { }
             ?.collect { requestedAt ->
                 if (requestedAt > serviceStart - STALE_REQUEST_MS) {
-                    runCatching {
-                        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()
-                    }.getOrNull()?.let { publish(it) }
+                    freshLocation()?.let { publish(it) }
                 }
             }
     }
@@ -187,6 +217,56 @@ class LocationService : Service() {
         }
     }
 
+    private fun locateNow() {
+        if (familyId == null || locating) return
+        locating = true
+        scope.launch {
+            try {
+                freshLocation()?.let { publish(it) }
+            } finally {
+                locating = false
+            }
+        }
+    }
+
+    /**
+     * One position, as fresh as the phone can give. Google's location service is asked first.
+     * When it has nothing, which happens on devices without GPS or with Google's location
+     * accuracy switched off, Android's own providers are asked one by one.
+     */
+    @SuppressLint("MissingPermission") // Checked in onStartCommand.
+    private suspend fun freshLocation(): Location? {
+        if (!LocationPermissions.isSwitchedOn(this)) return null
+        val fused = withTimeoutOrNull(FIX_TIMEOUT_MS) {
+            runCatching { client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await() }.getOrNull()
+        }
+        if (fused != null) return fused
+        val manager = getSystemService(LocationManager::class.java) ?: return null
+        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+        for (provider in providers) {
+            val found = withTimeoutOrNull(FIX_TIMEOUT_MS) {
+                suspendCancellableCoroutine<Location?> { continuation ->
+                    val signal = CancellationSignal()
+                    continuation.invokeOnCancellation { signal.cancel() }
+                    runCatching {
+                        LocationManagerCompat.getCurrentLocation(
+                            manager,
+                            provider,
+                            signal,
+                            ContextCompat.getMainExecutor(this@LocationService),
+                        ) { location -> if (continuation.isActive) continuation.resume(location) }
+                    }.onFailure { if (continuation.isActive) continuation.resume(null) }
+                }
+            }
+            if (found != null) return found
+        }
+        // Better an old position than none at all.
+        return providers
+            .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+    }
+
     private enum class Connection { OK, RETRY, NOT_A_CHILD }
 
     private suspend fun connect(): Connection {
@@ -206,6 +286,10 @@ class LocationService : Service() {
         val family = familyId ?: return
         val uid = childUid ?: return
         checkZones(location, mayConfirm)
+        if (!published) {
+            published = true
+            showNotification()
+        }
         val battery = getSystemService(BatteryManager::class.java)
             ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             ?.takeIf { it in 0..100 }
@@ -222,6 +306,12 @@ class LocationService : Service() {
         )
     }
 
+    private fun showNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
     private fun buildNotification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -236,7 +326,15 @@ class LocationService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Parental Control is active")
-            .setContentText("This phone's location is shared with your family.")
+            .setContentText(
+                when {
+                    !LocationPermissions.isSwitchedOn(this) ->
+                        "Location is switched off in this phone's settings. Switch it on."
+                    published -> "This phone's location is shared with your family."
+                    else -> "Looking for this phone's position."
+                },
+            )
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(open)
             .build()
@@ -248,6 +346,7 @@ class LocationService : Service() {
         private const val INTERVAL_MS = 120_000L
         private const val MIN_INTERVAL_MS = 60_000L
         private const val RETRY_MS = 30_000L
+        private const val FIX_TIMEOUT_MS = 25_000L
         private const val STALE_REQUEST_MS = 120_000L
         private const val ZONE_PREFS = "zones"
         private const val KEY_ZONE_STATES = "states"
@@ -271,6 +370,12 @@ object LocationPermissions {
     fun hasBackground(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+
+    /** The phone's own Location switch, in quick settings. */
+    fun isSwitchedOn(context: Context): Boolean {
+        val manager = context.getSystemService(LocationManager::class.java) ?: return true
+        return runCatching { LocationManagerCompat.isLocationEnabled(manager) }.getOrDefault(true)
+    }
 
     fun hasAll(context: Context): Boolean = hasForeground(context) && hasBackground(context)
 
