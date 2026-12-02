@@ -15,6 +15,8 @@ data class DeviceStatus(
     val deviceAdmin: Boolean,
     /** False when mobile data is switched off or flight mode is on. */
     val mobileData: Boolean,
+    /** The device's own Location switch. With it off, no app can find the position. */
+    val locationOn: Boolean = true,
 )
 
 data class ChildLocation(

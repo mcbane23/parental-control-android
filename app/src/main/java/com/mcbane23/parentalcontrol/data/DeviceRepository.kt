@@ -68,6 +68,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 "locationAccess" to status.locationAccess,
                 "deviceAdmin" to status.deviceAdmin,
                 "mobileData" to status.mobileData,
+                "locationOn" to status.locationOn,
             ),
         )
         batch.set(
@@ -96,6 +97,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 locationAccess = doc.getBoolean("locationAccess") != false,
                 deviceAdmin = doc.getBoolean("deviceAdmin") != false,
                 mobileData = doc.getBoolean("mobileData") != false,
+                locationOn = doc.getBoolean("locationOn") != false,
             )
         }
 

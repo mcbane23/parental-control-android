@@ -181,6 +181,7 @@ private fun StatusCard(status: DeviceStatus?) {
         !status.usageAccess -> "Usage access is switched off on the child's phone, so time is not being counted."
         !status.accessibility -> "The accessibility permission is switched off on the child's phone, so limits and blocks are not applied."
         !status.locationAccess -> "Location is not set to \"Allow all the time\" on the child's phone, so its position may be missing or old."
+        !status.locationOn -> "Location is switched off in the settings of the child's phone, so its position cannot be found."
         !status.deviceAdmin -> "Uninstall protection is switched off on the child's phone, so the app can be removed there."
         !status.mobileData -> "Mobile data or flight mode cuts the child's phone off when it leaves Wi-Fi."
         else -> null

@@ -162,4 +162,5 @@ private fun describe(alert: Alert): String = when (alert.type) {
     AlertType.PIN_USED -> "Protected settings were opened with the parent PIN."
     AlertType.ZONE_ENTER -> "Arrived at ${alert.zone ?: "a zone"}."
     AlertType.ZONE_EXIT -> "Left ${alert.zone ?: "a zone"}."
+    AlertType.LOCATION_OFF -> "Location was switched off in the phone's settings."
 }
