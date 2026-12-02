@@ -29,13 +29,13 @@ import com.mcbane23.parentalcontrol.data.RuleEngine
 import com.mcbane23.parentalcontrol.data.SettingsGuard
 import com.mcbane23.parentalcontrol.ui.BlockMessage
 import com.mcbane23.parentalcontrol.ui.DEFAULT_GROUP_NAME
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +59,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     private var rules = ChildRules()
     private var rulesLoaded = false
+    private var rulesAt = 0L
     private var apps: Map<String, String> = emptyMap()
     private var exempt: Set<String> = emptySet()
 
@@ -187,16 +188,23 @@ class GuardAccessibilityService : AccessibilityService() {
         Alerts.remember(this, profile.familyId, profile.uid)
         refreshApps()
         scope.launch {
-            repo.rules(profile.familyId, profile.uid)
-                .catch { /* Keep the last known rules; Firestore serves them from its cache. */ }
-                .collect {
-                    rules = it
-                    rulesLoaded = true
-                    GuardState.pinSalt = it.pinSalt
-                    GuardState.pinHash = it.pinHash
-                    GuardState.pinLength = it.pinLength
-                    updateDataLock()
-                }
+            // A listener that fails is closed for good, and the rules would silently stay as
+            // they were at that moment. Keep the last known rules and listen again.
+            while (isActive) {
+                runCatching {
+                    repo.rules(profile.familyId, profile.uid).collect {
+                        rules = it
+                        rulesLoaded = true
+                        rulesAt = System.currentTimeMillis()
+                        GuardState.pinSalt = it.pinSalt
+                        GuardState.pinHash = it.pinHash
+                        GuardState.pinLength = it.pinLength
+                        runCatching { updateDataLock() }
+                        runCatching { checkFront() }
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
+                delay(RULES_RETRY_MS)
+            }
         }
     }
 
@@ -233,12 +241,17 @@ class GuardAccessibilityService : AccessibilityService() {
         // The home screen coming up after a block, or our own screens, must not clear the message.
         if (pkg in neutral) return
         // Dialogs, keyboards and other pieces of the system are not apps the child opened.
-        if (pkg !in apps && pkg !in exempt) return
+        if (pkg !in apps && pkg !in exempt) {
+            noteCheck(pkg, "not in the app list, so no limit applies")
+            return
+        }
         val reason = blockReason(pkg)
         if (reason == null) {
+            noteCheck(pkg, if (pkg in exempt) "always usable (system or phone app)" else "allowed")
             overlay.hide()
             return
         }
+        noteCheck(pkg, "locked, ${reason.name}")
         // Cover the app first and only then send it away: the message is there at once, and
         // the app cannot be used even if Android is slow or unwilling to close it.
         val label = apps[pkg] ?: pkg
@@ -248,6 +261,24 @@ class GuardAccessibilityService : AccessibilityService() {
         pressHome()
         if (!covered) startActivity(BlockedActivity.intent(this, label, reason, groupName, limit))
         recheckSoon(AFTER_BLOCK_DELAYS_MS)
+    }
+
+    /**
+     * Keeps the latest decision and the numbers behind it for the child screen, so that a
+     * limit that does not seem to work can be told apart from one this phone never received.
+     */
+    private fun noteCheck(pkg: String, outcome: String) {
+        val counted = apps.keys - exempt
+        val usedMs = RuleEngine.groupUsage(rules, usage, counted)[RuleEngine.groupOf(pkg, rules)] ?: 0L
+        GuardState.lastCheck = GuardCheck.describe(
+            app = apps[pkg] ?: pkg,
+            outcome = outcome,
+            group = RuleEngine.groupOf(pkg, rules),
+            groupUsedMs = usedMs,
+            rules = rules,
+            rulesAt = rulesAt,
+            countedApps = counted.size,
+        )
     }
 
     /** The group named on the block screen: the one whose shared time ran out. */
@@ -444,6 +475,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private companion object {
         const val TICK_MS = 30_000L
         const val REPORT_MS = 120_000L
+        const val RULES_RETRY_MS = 10_000L
         const val EVENT_USAGE_MAX_AGE_MS = 15_000L
 
         const val WATCH_MS = 2_000L

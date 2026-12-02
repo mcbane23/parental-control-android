@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mcbane23.parentalcontrol.child.AdminReceiver
+import com.mcbane23.parentalcontrol.child.GuardState
 import com.mcbane23.parentalcontrol.child.LocationPermissions
 import com.mcbane23.parentalcontrol.child.LocationService
 import com.mcbane23.parentalcontrol.child.UsageTracker
@@ -365,6 +366,14 @@ fun ChildHomeScreen(
         }
 
         AppVersion(Modifier.padding(start = 4.dp))
+        if (GuardState.lastCheck.isNotEmpty()) {
+            Text(
+                "Last check: ${GuardState.lastCheck}",
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     }
     }
