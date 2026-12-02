@@ -24,6 +24,15 @@ class ZonesTest {
         ZoneTracker.update(listOf(home), states, north(metersAway), home.longitude, accuracy)
 
     @Test
+    fun aPositionIsInTheNearestZoneThatContainsIt() {
+        val yard = Zone("z2", "Yard", north(100.0), home.longitude, 100)
+        assertEquals(home, Zones.at(listOf(home, yard), north(20.0), home.longitude))
+        assertEquals(yard, Zones.at(listOf(home, yard), north(90.0), home.longitude))
+        assertEquals(null, Zones.at(listOf(home, yard), north(500.0), home.longitude))
+        assertEquals(null, Zones.at(emptyList(), home.latitude, home.longitude))
+    }
+
+    @Test
     fun distanceIsCloseToTheRealOne() {
         assertEquals(0.0, Zones.distanceMeters(44.8, 20.46, 44.8, 20.46), 0.001)
         assertEquals(500.0, Zones.distanceMeters(home.latitude, home.longitude, north(500.0), home.longitude), 1.0)

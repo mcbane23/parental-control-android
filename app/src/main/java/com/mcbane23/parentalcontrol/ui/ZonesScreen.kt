@@ -97,11 +97,26 @@ fun ZonesScreen(
     busy: Boolean,
     /** Off in the demo, whose made-up family lives far from wherever this phone is. */
     useMyPosition: Boolean,
+    /**
+     * Where the screen opens: on the zone with this id, on a new zone when it is empty, or
+     * on the list of all zones when it is null. Opened on one zone, it closes with that zone.
+     */
+    start: String? = null,
     onSave: (Zone) -> Unit,
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf<ZoneDraft?>(null) }
+    val direct = start != null
+    var draft by remember {
+        mutableStateOf<ZoneDraft?>(
+            when {
+                start == null -> null
+                start.isEmpty() -> ZoneDraft("", "", location?.latitude, location?.longitude, Zones.DEFAULT_RADIUS)
+                else -> zones.firstOrNull { it.id == start }
+                    ?.let { ZoneDraft(it.id, it.name, it.latitude, it.longitude, it.radiusMeters) }
+            },
+        )
+    }
     // Changing this number makes the map show everything again.
     var fit by remember { mutableIntStateOf(0) }
     val editing = draft
@@ -111,7 +126,8 @@ fun ZonesScreen(
     val scope = rememberCoroutineScope()
     var myPlace by remember { mutableStateOf<GeoPoint?>(null) }
     // Set while the zone being drawn waits to be put where this phone is.
-    var placeAtMine by remember { mutableStateOf(false) }
+    // A new zone opened directly starts where this phone is, as soon as that is known.
+    var placeAtMine by remember { mutableStateOf(start?.isEmpty() == true && useMyPosition) }
     val locate = { scope.launch { ownPosition(context)?.let { myPlace = it } } }
     val askPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -145,7 +161,7 @@ fun ZonesScreen(
     }
 
     BackHandler {
-        if (draft != null) {
+        if (draft != null && !direct) {
             draft = null
             placeAtMine = false
             fit++
@@ -259,9 +275,13 @@ fun ZonesScreen(
         }
     } else {
         val close: () -> Unit = {
-            draft = null
-            placeAtMine = false
-            fit++
+            if (direct) {
+                onBack()
+            } else {
+                draft = null
+                placeAtMine = false
+                fit++
+            }
         }
         val drawn = editing.toZone()
         Column(Modifier.fillMaxSize()) {

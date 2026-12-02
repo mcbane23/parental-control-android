@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,14 +114,18 @@ fun StatusChip(text: String, tone: Tone, modifier: Modifier = Modifier) {
     }
 }
 
+/** The small heading above a group of cards, with an optional action at the end of the line. */
 @Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.uppercase(),
-        modifier = modifier.padding(start = 4.dp, top = 8.dp),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+    Row(modifier = modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text.uppercase(),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        trailing()
+    }
 }
 
 /** The icon and title that open a card, with an optional element at the end of the row. */
@@ -265,46 +270,54 @@ private val TwoPaneMinWidth = 720.dp
 /**
  * A screen made of a fixed header and two groups of scrolling items. Phones show the groups
  * in one column; tablets and wide windows show them side by side.
+ *
+ * @param footer stays at the bottom, below the scrolling items: the place for tabs
+ * @param paneKey when this changes the lists start again from the top, as on another tab
  */
 @Composable
 fun AdaptivePanes(
     header: @Composable () -> Unit,
     first: LazyListScope.() -> Unit,
     second: LazyListScope.() -> Unit,
+    footer: @Composable () -> Unit = {},
+    paneKey: Any? = null,
 ) {
     val gap = Arrangement.spacedBy(10.dp)
     val edges = PaddingValues(top = 12.dp, bottom = 24.dp)
     Column(Modifier.fillMaxSize()) {
         header()
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-            if (maxWidth >= TwoPaneMinWidth) {
-                Row(
-                    modifier = Modifier.widthIn(max = 1100.dp).fillMaxSize().padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
+        key(paneKey) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                if (maxWidth >= TwoPaneMinWidth) {
+                    Row(
+                        modifier = Modifier.widthIn(max = 1100.dp).fillMaxSize().padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = gap,
+                            contentPadding = edges,
+                            content = first,
+                        )
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = gap,
+                            contentPadding = edges,
+                            content = second,
+                        )
+                    }
+                } else {
                     LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 16.dp),
                         verticalArrangement = gap,
                         contentPadding = edges,
-                        content = first,
-                    )
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        verticalArrangement = gap,
-                        contentPadding = edges,
-                        content = second,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 16.dp),
-                    verticalArrangement = gap,
-                    contentPadding = edges,
-                ) {
-                    first()
-                    second()
+                    ) {
+                        first()
+                        second()
+                    }
                 }
             }
         }
+        footer()
     }
 }

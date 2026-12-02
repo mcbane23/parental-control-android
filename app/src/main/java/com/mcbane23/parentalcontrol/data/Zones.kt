@@ -43,6 +43,13 @@ object Zones {
         return 2 * EARTH_RADIUS_M * asin(min(1.0, sqrt(a)))
     }
 
+    /** The zone a position lies in. Where zones overlap, the one whose centre is nearest. */
+    fun at(zones: List<Zone>, latitude: Double, longitude: Double): Zone? = zones
+        .map { it to distanceMeters(latitude, longitude, it.latitude, it.longitude) }
+        .filter { (zone, distance) -> distance <= zone.radiusMeters }
+        .minByOrNull { it.second }
+        ?.first
+
     /** Names end up in notifications and in a compact list on the phone; keep them short and plain. */
     fun cleanName(name: String): String =
         name.replace(Regex("[;|\\s]+"), " ").trim().take(MAX_NAME_LENGTH)

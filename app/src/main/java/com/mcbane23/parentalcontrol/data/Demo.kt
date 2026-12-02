@@ -136,6 +136,11 @@ object Demo {
         return listOf(mia, leo)
     }
 
+    /** What the home screen shows about the demo children, by uid. */
+    fun summaries(children: List<DemoChild>): Map<String, ChildSummary> = children.associate {
+        it.member.uid to ChildSummary(it.status, it.location, it.zones, it.alerts)
+    }
+
     /** What a tap on "Refresh" does in the demo: the same place, a little off, seen just now. */
     fun refreshed(location: ChildLocation, nowMillis: Long): ChildLocation = location.copy(
         latitude = location.latitude + 0.0004,

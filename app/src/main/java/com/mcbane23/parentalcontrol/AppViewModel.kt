@@ -10,6 +10,7 @@ import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.ChildSummary
 import com.mcbane23.parentalcontrol.data.Demo
 import com.mcbane23.parentalcontrol.data.DemoChild
 import com.mcbane23.parentalcontrol.data.DeviceRepository
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,13 +49,28 @@ sealed interface Screen {
     /** Signed in with Google but not in a family yet. */
     data object ParentSetup : Screen
     data object ChildPairing : Screen
+    /** The children of the family, each with a line about its phone. */
     data class ParentHome(val family: Family, val myUid: String) : Screen
-    /** A parent looking at one child: usage, limits and blocked apps. */
-    data class ChildDetail(val family: Family, val myUid: String, val child: Member) : Screen
-    /** A parent looking at, or drawing, the zones of one child phone on a map. */
-    data class ChildZones(val family: Family, val myUid: String, val child: Member) : Screen
+    /** What a parent sets once: notifications on this phone, the other parents, signing out. */
+    data class ParentSettings(val family: Family, val myUid: String) : Screen
+    /** A parent looking at one child phone, on one of its tabs. */
+    data class ChildDetail(
+        val family: Family,
+        val myUid: String,
+        val child: Member,
+        val tab: ChildTab = ChildTab.OVERVIEW,
+    ) : Screen
+    /**
+     * A parent looking at, or drawing, the zones of one child phone on a map.
+     *
+     * @param start the id of the zone to open for editing, empty for a new zone, null for the list
+     */
+    data class ChildZones(val family: Family, val myUid: String, val child: Member, val start: String? = null) : Screen
     data class ChildHome(val family: Family, val myUid: String) : Screen
 }
+
+/** The tabs at the bottom of a child's screen. */
+enum class ChildTab { OVERVIEW, APPS, LOCATION, DEVICE }
 
 data class UiState(
     val screen: Screen = Screen.Loading,
@@ -63,6 +80,8 @@ data class UiState(
     val demo: Boolean = false,
     val members: List<Member> = emptyList(),
     val pairingCode: PairingCode? = null,
+    /** On a parent's phone: what each child phone last reported, by the child's uid. */
+    val summaries: Map<String, ChildSummary> = emptyMap(),
     /** On a parent's phone: the push notifications chosen for this phone. */
     val push: PushSettings = PushSettings(),
     /** On a parent's phone: the child being looked at. On a child's phone: this phone. */
@@ -84,6 +103,8 @@ class AppViewModel(
 
     private var membersJob: Job? = null
     private var childJob: Job? = null
+    private var summariesJob: Job? = null
+    private var summaryUids: Set<String> = emptySet()
 
     /** The made-up children while the demo runs, including the changes made to them so far. */
     private var demoChildren: List<DemoChild> = emptyList()
@@ -124,6 +145,7 @@ class AppViewModel(
             screen = Screen.ParentHome(Demo.family, Demo.PARENT_UID),
             demo = true,
             members = demoChildren.map { it.member } + Demo.parents,
+            summaries = Demo.summaries(demoChildren),
             push = Demo.push,
         )
     }
@@ -160,9 +182,24 @@ class AppViewModel(
             _state.update { it.copy(push = settings) }
             return@launchAction
         }
-        val home = _state.value.screen as? Screen.ParentHome ?: return@launchAction
-        checkNotNull(push) { "Firebase is not set up." }.save(home.family.id, home.myUid, settings)
+        val (family, myUid) = parentOnScreen() ?: return@launchAction
+        checkNotNull(push) { "Firebase is not set up." }.save(family.id, myUid, settings)
         _state.update { it.copy(push = settings) }
+    }
+
+    fun openSettings() {
+        val home = _state.value.screen as? Screen.ParentHome ?: return
+        _state.update { it.copy(screen = Screen.ParentSettings(home.family, home.myUid)) }
+    }
+
+    fun closeSettings() {
+        val settings = _state.value.screen as? Screen.ParentSettings ?: return
+        _state.update { it.copy(screen = Screen.ParentHome(settings.family, settings.myUid), pairingCode = null) }
+    }
+
+    fun selectChildTab(tab: ChildTab) {
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return
+        _state.update { it.copy(screen = detail.copy(tab = tab)) }
     }
 
     fun openChild(child: Member) {
@@ -181,14 +218,15 @@ class AppViewModel(
         _state.update { it.copy(screen = Screen.ParentHome(detail.family, detail.myUid)) }
     }
 
-    fun openZones() {
+    /** Opens the zones map: on [start] for one zone, on a new zone when it is empty, or on the list. */
+    fun openZones(start: String? = null) {
         val detail = _state.value.screen as? Screen.ChildDetail ?: return
-        _state.update { it.copy(screen = Screen.ChildZones(detail.family, detail.myUid, detail.child)) }
+        _state.update { it.copy(screen = Screen.ChildZones(detail.family, detail.myUid, detail.child, start)) }
     }
 
     fun closeZones() {
         val zones = _state.value.screen as? Screen.ChildZones ?: return
-        _state.update { it.copy(screen = Screen.ChildDetail(zones.family, zones.myUid, zones.child)) }
+        _state.update { it.copy(screen = Screen.ChildDetail(zones.family, zones.myUid, zones.child, ChildTab.LOCATION)) }
     }
 
     /** Adds a zone, or changes the one with the same id. */
@@ -217,20 +255,10 @@ class AppViewModel(
         requireDevices().setDailyLimit(detail.family.id, detail.child.uid, minutes)
     }
 
-    fun setAppBlocked(packageName: String, blocked: Boolean) = launchAction {
+    /** Sets everything the app dialog edits: the block, the app's group and its own limit. */
+    fun setAppRule(packageName: String, blocked: Boolean, group: String?, minutes: Int?) = launchAction {
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
-        val rule = _state.value.childRules.apps[packageName] ?: AppRule()
-        if (updateDemoChild { it.copy(rules = Demo.withAppRule(it.rules, packageName, rule.copy(blocked = blocked))) }) {
-            return@launchAction
-        }
-        requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule.copy(blocked = blocked))
-    }
-
-    /** Sets which group an app is in and its own limit, the two things the app dialog edits. */
-    fun setAppGroupAndLimit(packageName: String, group: String?, minutes: Int?) = launchAction {
-        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
-        val current = _state.value.childRules.apps[packageName] ?: AppRule()
-        val rule = current.copy(group = group, limitMinutes = minutes)
+        val rule = AppRule(blocked = blocked, limitMinutes = minutes, group = group)
         if (updateDemoChild { it.copy(rules = Demo.withAppRule(it.rules, packageName, rule)) }) return@launchAction
         requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule)
     }
@@ -297,14 +325,14 @@ class AppViewModel(
     }
 
     fun createPairingCode(role: Role) = launchAction {
-        val home = _state.value.screen as? Screen.ParentHome ?: return@launchAction
+        val (family, _) = parentOnScreen() ?: return@launchAction
         if (_state.value.demo) {
             // A sample code that was never stored anywhere, so it cannot pair a phone.
             val expires = System.currentTimeMillis() + PairingCodes.VALID_MINUTES * 60_000
             _state.update { it.copy(pairingCode = PairingCode(PairingCodes.generate(), role, expires)) }
             return@launchAction
         }
-        val code = requireRepo().createPairingCode(home.family, role)
+        val code = requireRepo().createPairingCode(family, role)
         _state.update { it.copy(pairingCode = code) }
     }
 
@@ -313,14 +341,14 @@ class AppViewModel(
     }
 
     fun setFullControl(member: Member, fullControl: Boolean) = launchAction {
-        val home = _state.value.screen as? Screen.ParentHome ?: return@launchAction
+        val (family, _) = parentOnScreen() ?: return@launchAction
         if (_state.value.demo) {
             _state.update { state ->
                 state.copy(members = state.members.map { if (it.uid == member.uid) it.copy(fullControl = fullControl) else it })
             }
             return@launchAction
         }
-        requireRepo().setFullControl(home.family.id, member.uid, fullControl)
+        requireRepo().setFullControl(family.id, member.uid, fullControl)
     }
 
     fun clearError() {
@@ -367,13 +395,46 @@ class AppViewModel(
         membersJob = viewModelScope.launch {
             requireRepo().members(familyId)
                 .catch { e -> _state.update { it.copy(error = e.message) } }
-                .collect { members -> _state.update { it.copy(members = members) } }
+                .collect { members ->
+                    _state.update { it.copy(members = members) }
+                    watchSummaries(familyId, members.filter { it.role == Role.CHILD }.map { it.uid }.toSet())
+                }
         }
     }
 
     private fun stopWatchingMembers() {
         membersJob?.cancel()
         membersJob = null
+        summariesJob?.cancel()
+        summariesJob = null
+        summaryUids = emptySet()
+    }
+
+    /**
+     * Follows what every child phone reports, for the cards and alerts on the home screen.
+     * Started again only when a child joins or leaves the family.
+     */
+    private fun watchSummaries(familyId: String, uids: Set<String>) {
+        if (uids == summaryUids && summariesJob != null) return
+        summariesJob?.cancel()
+        summaryUids = uids
+        val devices = devices ?: return
+        _state.update { state -> state.copy(summaries = state.summaries.filterKeys { it in uids }) }
+        summariesJob = viewModelScope.launch {
+            for (uid in uids) {
+                launch {
+                    combine(
+                        devices.status(familyId, uid),
+                        devices.location(familyId, uid),
+                        devices.zones(familyId, uid),
+                        devices.alerts(familyId, uid),
+                    ) { status, location, zones, alerts -> ChildSummary(status, location, zones, alerts) }
+                        // Without it the home screen only shows less; the child's own screen reports errors.
+                        .catch { }
+                        .collect { summary -> _state.update { it.copy(summaries = it.summaries + (uid to summary)) } }
+                }
+            }
+        }
     }
 
     /** Follows one child phone's rules and, for parents, what that phone reports. */
@@ -431,7 +492,15 @@ class AppViewModel(
         val (_, child) = childOnScreen() ?: return true
         demoChildren = demoChildren.map { if (it.member.uid == child.uid) change(it) else it }
         demoChildren.firstOrNull { it.member.uid == child.uid }?.let(::showDemoChild)
+        _state.update { it.copy(summaries = Demo.summaries(demoChildren)) }
         return true
+    }
+
+    /** The family and own uid of a parent on the home screen or in the settings. */
+    private fun parentOnScreen(): Pair<Family, String>? = when (val screen = _state.value.screen) {
+        is Screen.ParentHome -> screen.family to screen.myUid
+        is Screen.ParentSettings -> screen.family to screen.myUid
+        else -> null
     }
 
     /** The child a parent is looking at, on the detail screen or on its zones. */

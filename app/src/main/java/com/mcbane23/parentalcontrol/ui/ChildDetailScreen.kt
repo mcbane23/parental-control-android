@@ -1,46 +1,74 @@
 package com.mcbane23.parentalcontrol.ui
 
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mcbane23.parentalcontrol.ChildTab
 import com.mcbane23.parentalcontrol.data.Alert
 import com.mcbane23.parentalcontrol.data.AppGroup
+import com.mcbane23.parentalcontrol.data.AppGroups
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.DeviceCheck
+import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.DeviceStatus
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.RuleEngine
-import java.util.UUID
 import com.mcbane23.parentalcontrol.data.Zone
+import com.mcbane23.parentalcontrol.data.Zones
+import java.util.UUID
+
+/** Alerts on the overview before the rest is left to the Device tab. */
+private const val OVERVIEW_ALERTS = 3
 
 /** The dialog that is open, if any. */
 private sealed interface Editing {
@@ -50,9 +78,15 @@ private sealed interface Editing {
     data class App(val app: AppUsage) : Editing
 }
 
+/**
+ * One child phone, for a parent, on four tabs: an overview to look at, the apps with their
+ * groups and limits, the map with its zones, and the things that are set once for the device.
+ */
 @Composable
 fun ChildDetailScreen(
     child: Member,
+    tab: ChildTab,
+    onSelectTab: (ChildTab) -> Unit,
     canManage: Boolean,
     status: DeviceStatus?,
     apps: List<AppUsage>,
@@ -64,75 +98,171 @@ fun ChildDetailScreen(
     onSetRequireMobileData: (Boolean) -> Unit,
     onSetParentPin: (String?) -> Unit,
     onSetDailyLimit: (Int?) -> Unit,
-    onSetAppBlocked: (String, Boolean) -> Unit,
-    /** Package name, group as in [AppRule.group], and the app's own limit in minutes. */
-    onSetAppRule: (String, String?, Int?) -> Unit,
+    /** Package name, whether it is blocked, group as in [AppRule.group], and the app's own limit in minutes. */
+    onSetAppRule: (String, Boolean, String?, Int?) -> Unit,
     onSaveGroup: (AppGroup) -> Unit,
     onDeleteGroup: (String) -> Unit,
     zones: List<Zone>,
-    onOpenZones: () -> Unit,
+    /** With a zone's id to change that zone, with an empty text for a new one, with null for all on the map. */
+    onOpenZones: (String?) -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
     var editing by remember { mutableStateOf<Editing?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val here = location?.let { Zones.at(zones, it.latitude, it.longitude) }
 
     AdaptivePanes(
-        header = { AppHeader(title = child.name, onBack = onBack) },
+        header = {
+            AppHeader(
+                title = child.name,
+                subtitle = status?.takeIf { it.lastSeenMillis > 0 }
+                    ?.let { "Last report ${relativeTime(it.lastSeenMillis, System.currentTimeMillis())}" },
+                onBack = onBack,
+            )
+        },
+        paneKey = tab,
+        footer = { ChildTabs(tab, onSelectTab) },
         first = {
-            item { StatusCard(status) }
-            item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones, onOpenZones) }
-            item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
-            if (alerts.isNotEmpty()) {
-                item { AlertsCard(alerts) }
+            when (tab) {
+                ChildTab.OVERVIEW -> {
+                    item { StatusCard(status) }
+                    item { TodayCard(status, rules, apps, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                }
+                ChildTab.APPS -> {
+                    if (apps.isEmpty()) {
+                        item {
+                            EmptyState(
+                                icon = Icons.Filled.Menu,
+                                title = "No apps yet",
+                                body = "The app list appears after the child's phone has finished setup.",
+                            )
+                        }
+                    } else {
+                        item { SearchField(query, onChange = { query = it }) }
+                    }
+                    groupSection(
+                        group = null,
+                        limitMinutes = rules.dailyLimitMinutes,
+                        rules = rules,
+                        apps = apps,
+                        query = query,
+                        canManage = canManage,
+                        onEditGroup = { editing = Editing.DefaultLimit },
+                        onEditApp = { editing = Editing.App(it) },
+                    )
+                }
+                ChildTab.LOCATION -> {
+                    item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones) }
+                }
+                ChildTab.DEVICE -> {
+                    item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
+                    item { PermissionsCard(status) }
+                }
             }
         },
         second = {
-            item {
-                val usedMs = status?.usedTodayMs ?: 0L
-                AppCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CardHeader(Icons.Filled.DateRange, "Today")
-                        Column {
-                            Text(formatDuration(usedMs), style = MaterialTheme.typography.headlineSmall)
-                            Text(
-                                "in all apps together",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            when (tab) {
+                ChildTab.OVERVIEW -> {
+                    item { WhereCard(location, here, onOpen = { onSelectTab(ChildTab.LOCATION) }) }
+                    item {
+                        AlertsCard(alerts, title = "Latest alerts", max = OVERVIEW_ALERTS) {
+                            if (alerts.size > OVERVIEW_ALERTS) {
+                                TextButton(onClick = { onSelectTab(ChildTab.DEVICE) }) { Text("See all") }
+                            }
                         }
                     }
                 }
-            }
-            item {
-                GroupsSection(
-                    rules = rules,
-                    apps = apps,
-                    canManage = canManage,
-                    onEditDefault = { editing = Editing.DefaultLimit },
-                    onEditGroup = { editing = Editing.Group(it) },
-                    onAddGroup = { editing = Editing.Group(null) },
-                )
-            }
-            item { SectionHeader("Apps") }
-            if (apps.isEmpty()) {
-                item {
-                    EmptyState(
-                        icon = Icons.Filled.Menu,
-                        title = "No apps yet",
-                        body = "The app list appears after the child's phone has finished setup.",
+                ChildTab.APPS -> {
+                    rules.groups.forEach { group ->
+                        groupSection(
+                            group = group.id,
+                            limitMinutes = group.limitMinutes,
+                            rules = rules,
+                            apps = apps,
+                            query = query,
+                            canManage = canManage,
+                            onEditGroup = { editing = Editing.Group(group) },
+                            onEditApp = { editing = Editing.App(it) },
+                        )
+                    }
+                    groupSection(
+                        group = AppGroups.ALWAYS,
+                        limitMinutes = null,
+                        rules = rules,
+                        apps = apps,
+                        query = query,
+                        canManage = canManage,
+                        onEditGroup = null,
+                        onEditApp = { editing = Editing.App(it) },
                     )
+                    if (query.isNotBlank() && apps.none { matches(it, query) }) {
+                        item {
+                            Text(
+                                "No app matches \"${query.trim()}\".",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(4.dp),
+                            )
+                        }
+                    }
+                    if (canManage && query.isBlank() && rules.groups.size < AppGroups.MAX_GROUPS) {
+                        item {
+                            OutlinedButton(
+                                onClick = { editing = Editing.Group(null) },
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Add group")
+                            }
+                        }
+                    }
                 }
-            }
-            items(apps, key = { it.packageName }) { app ->
-                val rule = rules.apps[app.packageName] ?: AppRule()
-                AppRow(
-                    app = app,
-                    rule = rule,
-                    group = RuleEngine.groupOf(app.packageName, rules)?.let { groupName(it, rules) },
-                    canManage = canManage,
-                    onBlocked = { onSetAppBlocked(app.packageName, it) },
-                    onEdit = { editing = Editing.App(app) },
-                )
+                ChildTab.LOCATION -> {
+                    item {
+                        SectionHeader("Zones") {
+                            if (zones.isNotEmpty()) {
+                                TextButton(onClick = { onOpenZones(null) }) { Text("All on the map") }
+                            }
+                        }
+                    }
+                    if (zones.isEmpty()) {
+                        item {
+                            Text(
+                                if (canManage) {
+                                    "Add a zone such as home or school. You are notified when ${child.name} arrives there or leaves."
+                                } else {
+                                    "No zones yet. A parent with full control can add them."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                    items(zones, key = { "zone:${it.id}" }) { zone ->
+                        ZoneRow(zone, isHere = zone.id == here?.id, onClick = if (canManage) ({ onOpenZones(zone.id) }) else null)
+                    }
+                    if (canManage && zones.size < Zones.MAX_ZONES) {
+                        item {
+                            OutlinedButton(
+                                onClick = { onOpenZones("") },
+                                enabled = !busy,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Add zone")
+                            }
+                        }
+                    }
+                }
+                ChildTab.DEVICE -> {
+                    item { AlertsCard(alerts, title = "Alert history") }
+                }
             }
         },
     )
@@ -166,11 +296,186 @@ fun ChildDetailScreen(
             rule = rules.apps[target.app.packageName] ?: AppRule(),
             rules = rules,
             onDismiss = { editing = null },
-            onSave = { group, minutes ->
-                onSetAppRule(target.app.packageName, group, minutes)
+            onSave = { blocked, group, minutes ->
+                onSetAppRule(target.app.packageName, blocked, group, minutes)
                 editing = null
             },
         )
+    }
+}
+
+/** The four tabs at the bottom of a child's screen. */
+@Composable
+private fun ChildTabs(selected: ChildTab, onSelect: (ChildTab) -> Unit) {
+    Column {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            // The screen around it already keeps clear of the system bars.
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        ) {
+            ChildTab.entries.forEach { tab ->
+                val (icon, label) = tab.look()
+                NavigationBarItem(
+                    selected = tab == selected,
+                    onClick = { onSelect(tab) },
+                    icon = { Icon(icon, contentDescription = null) },
+                    label = { Text(label, maxLines = 1) },
+                )
+            }
+        }
+    }
+}
+
+private fun ChildTab.look(): Pair<ImageVector, String> = when (this) {
+    ChildTab.OVERVIEW -> Icons.Filled.Home to "Overview"
+    ChildTab.APPS -> Icons.Filled.Menu to "Apps"
+    ChildTab.LOCATION -> Icons.Filled.LocationOn to "Location"
+    ChildTab.DEVICE -> Icons.Filled.Settings to "Device"
+}
+
+private fun matches(app: AppUsage, query: String): Boolean =
+    query.isBlank() || app.label.contains(query.trim(), ignoreCase = true)
+
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = { onChange(it.take(40)) },
+        placeholder = { Text("Search apps") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Filled.Clear, contentDescription = "Clear the search")
+                }
+            }
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/**
+ * One group with the time its apps used today against the limit they share, and under it
+ * the apps that are in it. While searching, a group with no matching app is left out.
+ *
+ * @param group as [RuleEngine.groupOf] returns it
+ * @param onEditGroup null for a group that cannot be changed
+ */
+private fun LazyListScope.groupSection(
+    group: String?,
+    limitMinutes: Int?,
+    rules: ChildRules,
+    apps: List<AppUsage>,
+    query: String,
+    canManage: Boolean,
+    onEditGroup: (() -> Unit)?,
+    onEditApp: (AppUsage) -> Unit,
+) {
+    val members = apps.filter { RuleEngine.groupOf(it.packageName, rules) == group }
+    val shown = members.filter { matches(it, query) }
+    if (query.isNotBlank() && shown.isEmpty()) return
+    if (apps.isEmpty() && group == AppGroups.ALWAYS) return
+    val usedMs = members.sumOf { it.usedTodayMs }
+    item(key = "group:$group") {
+        GroupHeader(
+            name = groupName(group, rules),
+            appCount = members.size,
+            usedMs = usedMs,
+            limitMinutes = limitMinutes,
+            always = group == AppGroups.ALWAYS,
+            onEdit = onEditGroup.takeIf { canManage },
+        )
+    }
+    if (members.isEmpty()) {
+        item(key = "empty:$group") {
+            Text(
+                if (canManage) "No apps here yet. Tap an app to move it to this group." else "No apps in this group.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+    items(shown, key = { "app:${it.packageName}" }) { app ->
+        AppRow(
+            app = app,
+            rule = rules.apps[app.packageName] ?: AppRule(),
+            onEdit = if (canManage) ({ onEditApp(app) }) else null,
+        )
+    }
+}
+
+@Composable
+private fun GroupHeader(
+    name: String,
+    appCount: Int,
+    usedMs: Long,
+    limitMinutes: Int?,
+    always: Boolean,
+    onEdit: (() -> Unit)?,
+) {
+    val count = if (appCount == 1) "1 app" else "$appCount apps"
+    val time = when {
+        limitMinutes != null -> "${formatDuration(usedMs)} of ${formatMinutes(limitMinutes)} today"
+        always -> "never counted or locked by a shared limit"
+        else -> "${formatDuration(usedMs)} today, no limit"
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                "$count · $time",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (limitMinutes != null) UsageBar(usedMs / (limitMinutes * 60_000f), Modifier.padding(top = 2.dp))
+        }
+        if (onEdit != null) {
+            TextButton(onClick = onEdit) { Text(if (limitMinutes == null) "Set limit" else "Edit") }
+        }
+    }
+}
+
+/** One app. A tap opens everything that can be set for it: block, group and its own limit. */
+@Composable
+private fun AppRow(app: AppUsage, rule: AppRule, onEdit: (() -> Unit)?) {
+    val used = if (app.usedTodayMs > 0) "${formatDuration(app.usedTodayMs)} today" else "Not used today"
+    val limit = rule.limitMinutes
+    AppCard(onClick = onEdit) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Avatar(app.label, size = 36.dp, tone = if (rule.blocked) Tone.Attention else Tone.Accent)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(used, limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" })
+                        .joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (limit != null && !rule.blocked) {
+                    UsageBar(app.usedTodayMs / (limit * 60_000f), Modifier.padding(top = 4.dp))
+                }
+            }
+            if (rule.blocked) StatusChip("Blocked", Tone.Attention)
+            if (onEdit != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -178,23 +483,7 @@ fun ChildDetailScreen(
 private fun StatusCard(status: DeviceStatus?) {
     val problem = when {
         status == null -> "No data yet. Open the app on the child's phone and finish its setup."
-        !status.usageAccess -> "Usage access is switched off on the child's phone, so time is not being counted."
-        !status.accessibility -> "The accessibility permission is switched off on the child's phone, so limits and blocks are not applied."
-        !status.locationAccess -> "Location is not set to \"Allow all the time\" on the child's phone, so its position may be missing or old."
-        !status.locationOn -> "Location is switched off in the settings of the child's phone, so its position cannot be found."
-        !status.deviceAdmin -> "Uninstall protection is switched off on the child's phone, so the app can be removed there."
-        !status.mobileData -> "Mobile data or flight mode cuts the child's phone off when it leaves Wi-Fi."
-        else -> null
-    }
-    val lastReport = if (status != null && status.lastSeenMillis > 0) {
-        val ago = DateUtils.getRelativeTimeSpanString(
-            status.lastSeenMillis,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS,
-        )
-        "Last report: $ago"
-    } else {
-        null
+        else -> DeviceHealth.failed(status).firstOrNull()?.problem
     }
     AppCard(
         containerColor = if (problem != null) {
@@ -217,61 +506,150 @@ private fun StatusCard(status: DeviceStatus?) {
             } else {
                 IconBubble(Icons.Filled.CheckCircle, tone = Tone.Good, size = 36.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    problem ?: "Rules and protection are working",
-                    style = if (problem != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                )
-                if (lastReport != null) Text(lastReport, style = MaterialTheme.typography.bodySmall)
+            Text(
+                problem ?: "Rules and protection are working",
+                style = if (problem != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** Today's time in all apps, and how far each group is into its shared limit. */
+@Composable
+private fun TodayCard(status: DeviceStatus?, rules: ChildRules, apps: List<AppUsage>, onOpenApps: () -> Unit) {
+    val packages = apps.map { it.packageName }
+    val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, packages)
+    AppCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CardHeader(Icons.Filled.DateRange, "Today") {
+                TextButton(onClick = onOpenApps) { Text("Apps and limits") }
             }
+            Column {
+                Text(formatDuration(status?.usedTodayMs ?: 0L), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "in all apps together",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GroupTime(DEFAULT_GROUP_NAME, used[null] ?: 0L, rules.dailyLimitMinutes)
+            rules.groups.forEach { group -> GroupTime(group.name, used[group.id] ?: 0L, group.limitMinutes) }
         }
     }
 }
 
 @Composable
-private fun AppRow(
-    app: AppUsage,
-    rule: AppRule,
-    /** Name of the app's group, or null in the default group. */
-    group: String?,
-    canManage: Boolean,
-    onBlocked: (Boolean) -> Unit,
-    onEdit: () -> Unit,
-) {
-    val used = if (app.usedTodayMs > 0) "${formatDuration(app.usedTodayMs)} today" else "Not used today"
-    val limit = rule.limitMinutes
-    AppCard {
+private fun GroupTime(name: String, usedMs: Long, limitMinutes: Int?) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                if (limitMinutes != null) {
+                    "${formatDuration(usedMs)} of ${formatMinutes(limitMinutes)}"
+                } else {
+                    "${formatDuration(usedMs)}, no limit"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (limitMinutes != null) UsageBar(usedMs / (limitMinutes * 60_000f))
+    }
+}
+
+/** Where the phone was last seen, in a line. A tap goes to the map. */
+@Composable
+private fun WhereCard(location: ChildLocation?, here: Zone?, onOpen: () -> Unit) {
+    AppCard(onClick = onOpen) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Avatar(app.label, size = 36.dp, tone = if (rule.blocked) Tone.Attention else Tone.Accent)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(app.label, style = MaterialTheme.typography.titleMedium)
+            IconBubble(Icons.Filled.LocationOn, size = 36.dp)
+            Column(Modifier.weight(1f)) {
                 Text(
-                    listOfNotNull(
-                        used,
-                        group,
-                        when {
-                            rule.blocked -> "Blocked"
-                            limit != null -> "Limit ${formatMinutes(limit)}"
-                            else -> null
-                        },
-                    ).joinToString(". "),
+                    when {
+                        location == null -> "No position yet"
+                        here != null -> "At ${here.name}"
+                        else -> "Not in a zone"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    if (location == null) {
+                        "Open the map to ask the phone for one."
+                    } else {
+                        "Updated ${relativeTime(location.timeMillis, System.currentTimeMillis())}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (limit != null && !rule.blocked) {
-                    UsageBar(app.usedTodayMs / (limit * 60_000f), Modifier.padding(top = 4.dp))
-                }
             }
-            if (canManage) {
-                TextButton(onClick = onEdit) { Text("Edit") }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Switch(checked = rule.blocked, onCheckedChange = onBlocked)
-                    Text("Block", style = MaterialTheme.typography.labelSmall)
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ZoneRow(zone: Zone, isHere: Boolean, onClick: (() -> Unit)?) {
+    AppCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconBubble(Icons.Filled.Place, size = 36.dp)
+            Column(Modifier.weight(1f)) {
+                Text(zone.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${zone.radiusMeters} m around the centre",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (isHere) StatusChip("Here now", Tone.Good)
+            if (onClick != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Everything the child phone needs switched on, one line each, as it last reported. */
+@Composable
+private fun PermissionsCard(status: DeviceStatus?) {
+    AppCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeader(Icons.Filled.Lock, "On the child's phone")
+            if (status == null) {
+                Text(
+                    "No data yet. Open the app on the child's phone and finish its setup.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                DeviceCheck.entries.forEach { check ->
+                    val on = DeviceHealth.passes(check, status)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(check.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        StatusChip(if (on) "On" else "Off", if (on) Tone.Good else Tone.Attention)
+                    }
                 }
+                Text(
+                    "These are switched on from the child's phone, by opening Parental Control there.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

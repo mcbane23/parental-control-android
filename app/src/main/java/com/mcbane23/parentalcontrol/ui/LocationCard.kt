@@ -16,14 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
@@ -47,8 +44,8 @@ fun LocationCard(
     canManage: Boolean,
     busy: Boolean,
     onRefresh: () -> Unit,
+    /** Drawn as circles on the map. */
     zones: List<Zone> = emptyList(),
-    onOpenZones: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val zoneColor = MaterialTheme.colorScheme.primary.toArgb()
@@ -140,26 +137,6 @@ fun LocationCard(
                             }
                         },
                     ) { Text("Open in Maps") }
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Zones", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        if (zones.isEmpty()) {
-                            "Get notified when $childName arrives at or leaves a place."
-                        } else {
-                            zones.joinToString(", ") { it.name }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (canManage || zones.isNotEmpty()) {
-                    TextButton(onClick = onOpenZones) {
-                        Text(if (!canManage) "View" else if (zones.isEmpty()) "Add" else "Edit")
-                    }
                 }
             }
         }
