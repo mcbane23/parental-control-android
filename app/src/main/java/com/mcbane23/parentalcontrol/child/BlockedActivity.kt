@@ -74,6 +74,7 @@ class BlockedActivity : ComponentActivity() {
                                 BlockReason.BLOCKED -> "$appLabel is blocked"
                                 BlockReason.APP_LIMIT -> "Time is up for $appLabel"
                                 BlockReason.DAILY_LIMIT -> "Screen time is up for today"
+                                BlockReason.GROUP_LIMIT -> "Time is up for $appLabel"
                                 BlockReason.MOBILE_DATA_OFF -> "Mobile data is off"
                             },
                             style = MaterialTheme.typography.headlineSmall,
@@ -84,6 +85,8 @@ class BlockedActivity : ComponentActivity() {
                                 BlockReason.BLOCKED -> "A parent has blocked this app."
                                 BlockReason.APP_LIMIT -> "Today's limit for this app has been reached."
                                 BlockReason.DAILY_LIMIT -> "Today's limit has been reached. Phone calls still work."
+                                BlockReason.GROUP_LIMIT ->
+                                    "Today's shared limit for this app and the others in its group has been reached."
                                 BlockReason.MOBILE_DATA_OFF ->
                                     "Apps are locked until this phone is connected again. Swipe down from the " +
                                         "top of the screen and switch Mobile data on and Flight mode off, or " +

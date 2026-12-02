@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,16 +31,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mcbane23.parentalcontrol.data.Alert
+import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.DeviceStatus
 import com.mcbane23.parentalcontrol.data.Member
+import com.mcbane23.parentalcontrol.data.RuleEngine
+import java.util.UUID
 import com.mcbane23.parentalcontrol.data.Zone
 
-/** What the limit dialog is currently editing: the daily limit, or one app's limit. */
-private data class LimitTarget(val title: String, val packageName: String?, val current: Int?)
+/** The dialog that is open, if any. */
+private sealed interface Editing {
+    data object DefaultLimit : Editing
+    /** [group] is null while adding a new one. */
+    data class Group(val group: AppGroup?) : Editing
+    data class App(val app: AppUsage) : Editing
+}
 
 @Composable
 fun ChildDetailScreen(
@@ -58,13 +65,16 @@ fun ChildDetailScreen(
     onSetParentPin: (String?) -> Unit,
     onSetDailyLimit: (Int?) -> Unit,
     onSetAppBlocked: (String, Boolean) -> Unit,
-    onSetAppLimit: (String, Int?) -> Unit,
+    /** Package name, group as in [AppRule.group], and the app's own limit in minutes. */
+    onSetAppRule: (String, String?, Int?) -> Unit,
+    onSaveGroup: (AppGroup) -> Unit,
+    onDeleteGroup: (String) -> Unit,
     zones: List<Zone>,
     onOpenZones: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    var editing by remember { mutableStateOf<LimitTarget?>(null) }
+    var editing by remember { mutableStateOf<Editing?>(null) }
 
     AdaptivePanes(
         header = { AppHeader(title = child.name, onBack = onBack) },
@@ -79,32 +89,29 @@ fun ChildDetailScreen(
         second = {
             item {
                 val usedMs = status?.usedTodayMs ?: 0L
-                val limit = rules.dailyLimitMinutes
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CardHeader(Icons.Filled.DateRange, "Today")
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            if (limit != null) UsageRing(usedMs / (limit * 60_000f))
-                            Column(Modifier.weight(1f)) {
-                                Text(formatDuration(usedMs), style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    if (limit != null) "of ${formatMinutes(limit)} daily limit" else "No daily limit",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (canManage) {
-                            OutlinedButton(
-                                onClick = { editing = LimitTarget("Daily limit", null, limit) },
-                                shape = MaterialTheme.shapes.small,
-                            ) { Text(if (limit != null) "Change daily limit" else "Set daily limit") }
+                        Column {
+                            Text(formatDuration(usedMs), style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                "in all apps together",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
+            }
+            item {
+                GroupsSection(
+                    rules = rules,
+                    apps = apps,
+                    canManage = canManage,
+                    onEditDefault = { editing = Editing.DefaultLimit },
+                    onEditGroup = { editing = Editing.Group(it) },
+                    onAddGroup = { editing = Editing.Group(null) },
+                )
             }
             item { SectionHeader("Apps") }
             if (apps.isEmpty()) {
@@ -121,21 +128,46 @@ fun ChildDetailScreen(
                 AppRow(
                     app = app,
                     rule = rule,
+                    group = RuleEngine.groupOf(app.packageName, rules)?.let { groupName(it, rules) },
                     canManage = canManage,
                     onBlocked = { onSetAppBlocked(app.packageName, it) },
-                    onEditLimit = { editing = LimitTarget(app.label, app.packageName, rule.limitMinutes) },
+                    onEdit = { editing = Editing.App(app) },
                 )
             }
         },
     )
 
-    editing?.let { target ->
-        LimitDialog(
-            title = target.title,
-            current = target.current,
+    when (val target = editing) {
+        null -> Unit
+        Editing.DefaultLimit -> LimitDialog(
+            title = "$DEFAULT_GROUP_NAME limit",
+            current = rules.dailyLimitMinutes,
             onDismiss = { editing = null },
             onSet = { minutes ->
-                if (target.packageName == null) onSetDailyLimit(minutes) else onSetAppLimit(target.packageName, minutes)
+                onSetDailyLimit(minutes)
+                editing = null
+            },
+        )
+        is Editing.Group -> GroupDialog(
+            group = target.group,
+            onDismiss = { editing = null },
+            onSave = { name, minutes ->
+                val id = target.group?.id ?: UUID.randomUUID().toString().take(8)
+                onSaveGroup(AppGroup(id, name, minutes))
+                editing = null
+            },
+            onDelete = {
+                target.group?.let { onDeleteGroup(it.id) }
+                editing = null
+            },
+        )
+        is Editing.App -> AppRuleDialog(
+            app = target.app,
+            rule = rules.apps[target.app.packageName] ?: AppRule(),
+            rules = rules,
+            onDismiss = { editing = null },
+            onSave = { group, minutes ->
+                onSetAppRule(target.app.packageName, group, minutes)
                 editing = null
             },
         )
@@ -199,9 +231,11 @@ private fun StatusCard(status: DeviceStatus?) {
 private fun AppRow(
     app: AppUsage,
     rule: AppRule,
+    /** Name of the app's group, or null in the default group. */
+    group: String?,
     canManage: Boolean,
     onBlocked: (Boolean) -> Unit,
-    onEditLimit: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val used = if (app.usedTodayMs > 0) "${formatDuration(app.usedTodayMs)} today" else "Not used today"
     val limit = rule.limitMinutes
@@ -215,11 +249,15 @@ private fun AppRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(app.label, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    when {
-                        rule.blocked -> "$used. Blocked"
-                        limit != null -> "$used. Limit ${formatMinutes(limit)}"
-                        else -> used
-                    },
+                    listOfNotNull(
+                        used,
+                        group,
+                        when {
+                            rule.blocked -> "Blocked"
+                            limit != null -> "Limit ${formatMinutes(limit)}"
+                            else -> null
+                        },
+                    ).joinToString(". "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -228,7 +266,7 @@ private fun AppRow(
                 }
             }
             if (canManage) {
-                TextButton(onClick = onEditLimit) { Text("Limit") }
+                TextButton(onClick = onEdit) { Text("Edit") }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Switch(checked = rule.blocked, onCheckedChange = onBlocked)
                     Text("Block", style = MaterialTheme.typography.labelSmall)

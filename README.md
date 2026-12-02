@@ -16,6 +16,9 @@ Step 3 has started:
 
 - The child phone counts app usage and reports it to the family
 - Parents set a daily limit, per-app limits and blocked apps from their phone
+- Apps can be put in groups that share one daily limit: a default group for every app, extra
+  groups with their own (usually larger) limit, and "always allowed". Each group has its
+  own time, so using one up does not lock the others
 - The child phone enforces them with an accessibility service, also when offline
 
 - The child phone shares its location from a foreground service, and parents see it on an

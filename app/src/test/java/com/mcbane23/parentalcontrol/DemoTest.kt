@@ -1,8 +1,11 @@
 package com.mcbane23.parentalcontrol
 
+import com.mcbane23.parentalcontrol.data.AppGroup
+import com.mcbane23.parentalcontrol.data.AppGroups
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.Demo
 import com.mcbane23.parentalcontrol.data.Role
+import com.mcbane23.parentalcontrol.data.RuleEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +31,8 @@ class DemoTest {
             assertEquals(packages.size, packages.toSet().size)
             assertEquals(child.apps.sumOf { it.usedTodayMs }, child.status.usedTodayMs)
             assertTrue(packages.containsAll(child.rules.apps.keys))
+            // Every app points at a group that exists.
+            assertTrue(child.rules.apps.keys.all { RuleEngine.groupOf(it, child.rules) == child.rules.apps[it]?.group })
         }
     }
 
@@ -50,13 +55,36 @@ class DemoTest {
     @Test
     fun changesKeepTheOtherRules() {
         val rules = children.first().rules
-        val changed = Demo.withAppRule(rules, "com.whatsapp", AppRule(blocked = true))
-        assertTrue(changed.apps.getValue("com.whatsapp").blocked)
+        val changed = Demo.withAppRule(rules, "com.roblox.client", AppRule(blocked = true))
+        assertTrue(changed.apps.getValue("com.roblox.client").blocked)
         assertEquals(rules.apps.size + 1, changed.apps.size)
         assertEquals(rules.dailyLimitMinutes, changed.dailyLimitMinutes)
 
         assertFalse(Demo.withPin(rules, set = false).pinSet)
         assertTrue(Demo.withPin(Demo.withPin(rules, set = false), set = true).pinSet)
+    }
+
+    @Test
+    fun demoShowsEveryKindOfGroup() {
+        val rules = children.first().rules
+        assertTrue(rules.dailyLimitMinutes != null && rules.groups.isNotEmpty())
+        val used = rules.apps.values.map { it.group }.toSet()
+        assertTrue(used.containsAll(rules.groups.map { it.id } + AppGroups.ALWAYS))
+    }
+
+    @Test
+    fun groupsCanBeAddedChangedAndRemoved() {
+        val rules = children.first().rules
+        val group = rules.groups.first()
+        val renamed = Demo.withGroup(rules, group.copy(name = "Other", limitMinutes = 5))
+        assertEquals(rules.groups.size, renamed.groups.size)
+        assertEquals("Other", renamed.groups.first { it.id == group.id }.name)
+        assertEquals(rules.groups.size + 1, Demo.withGroup(rules, AppGroup("new", "New", 30)).groups.size)
+
+        val removed = Demo.withoutGroup(rules, group.id)
+        assertTrue(removed.groups.none { it.id == group.id })
+        assertTrue(removed.apps.values.none { it.group == group.id })
+        assertEquals(rules.apps.keys, removed.apps.keys)
     }
 
     @Test
