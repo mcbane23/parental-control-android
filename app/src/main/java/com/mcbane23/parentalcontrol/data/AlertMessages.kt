@@ -8,8 +8,15 @@ object AlertMessages {
     /** An alert that sat on an offline phone for longer than this says how old it is. */
     const val LATE_MS = 10 * 60_000L
 
-    fun alert(type: AlertType, childName: String, atMillis: Long, nowMillis: Long): AlertText {
+    fun alert(
+        type: AlertType,
+        childName: String,
+        atMillis: Long,
+        nowMillis: Long,
+        zone: String? = null,
+    ): AlertText {
         val name = childName.ifBlank { "Child phone" }
+        val place = zone?.takeIf { it.isNotBlank() } ?: "a zone"
         val (title, text) = when (type) {
             AlertType.DATA_OFF -> "mobile data was cut off" to
                 "Mobile data was switched off or flight mode was on, away from Wi-Fi. Apps were locked."
@@ -25,6 +32,10 @@ object AlertMessages {
                 "The wrong PIN was entered several times."
             AlertType.PIN_USED -> "parent PIN was used" to
                 "Protected settings were opened with the parent PIN."
+            AlertType.ZONE_ENTER -> "arrived at $place" to
+                "The phone entered the zone $place."
+            AlertType.ZONE_EXIT -> "left $place" to
+                "The phone left the zone $place."
         }
         val age = nowMillis - atMillis
         val body = if (age > LATE_MS) "$text This happened ${ago(age)}." else text

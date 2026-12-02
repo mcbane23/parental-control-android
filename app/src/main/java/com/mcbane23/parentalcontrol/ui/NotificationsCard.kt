@@ -88,8 +88,8 @@ fun NotificationsCard(
             }
             SwitchRow(
                 title = "Alerts from the children's phones",
-                body = "When a phone is cut off from mobile data, when its protection is switched off " +
-                    "and when the parent PIN is tried or used.",
+                body = "When a phone enters or leaves a zone, is cut off from mobile data, when its " +
+                    "protection is switched off and when the parent PIN is tried or used.",
                 checked = settings.alerts,
                 enabled = !busy,
                 onChange = { change(settings.copy(alerts = it)) },

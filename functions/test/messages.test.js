@@ -44,6 +44,13 @@ test('unknown types are skipped and a missing name still reads well', () => {
   assert.ok(unreachableMessage('Mia', 3600_000).body.includes('1 hour ago'));
 });
 
+test('zone alerts name the zone', () => {
+  const enter = alertMessage('ZONE_ENTER', 'Mia', 0, 0, 'School');
+  assert.equal(enter.title, 'Mia: arrived at School');
+  assert.equal(enter.body, 'The phone entered the zone School.');
+  assert.equal(alertMessage('ZONE_EXIT', 'Mia', 0, 0).title, 'Mia: left a zone');
+});
+
 test('ages are rounded to minutes, hours and days', () => {
   assert.equal(ago(25 * 60_000), '25 minutes ago');
   assert.equal(ago(60 * 60_000), '1 hour ago');

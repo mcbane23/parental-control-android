@@ -56,7 +56,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
 
     AppTheme {
         // The navy header screens draw behind the status bar and need light icons there.
-        val navyHeader = state.screen is Screen.ParentHome || state.screen is Screen.ChildDetail ||
+        val navyHeader = state.screen is Screen.ParentHome || state.screen is Screen.ChildDetail || state.screen is Screen.ChildZones ||
             state.screen is Screen.ChildHome
         val dark = isSystemInDarkTheme()
         val view = LocalView.current
@@ -135,7 +135,20 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSetDailyLimit = viewModel::setDailyLimit,
                         onSetAppBlocked = viewModel::setAppBlocked,
                         onSetAppLimit = viewModel::setAppLimit,
+                        zones = state.childZones,
+                        onOpenZones = viewModel::openZones,
                         onBack = viewModel::closeChild,
+                    )
+                    is Screen.ChildZones -> ZonesScreen(
+                        child = screen.child,
+                        canManage = screen.family.ownerUid == screen.myUid ||
+                            state.members.firstOrNull { it.uid == screen.myUid }?.fullControl == true,
+                        zones = state.childZones,
+                        location = state.childLocation,
+                        busy = state.busy,
+                        onSave = viewModel::saveZone,
+                        onDelete = viewModel::deleteZone,
+                        onBack = viewModel::closeZones,
                     )
                     is Screen.ChildHome -> ChildHomeScreen(
                         family = screen.family,

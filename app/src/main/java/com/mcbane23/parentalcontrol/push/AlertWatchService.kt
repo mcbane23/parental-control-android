@@ -145,8 +145,10 @@ class AlertWatchService : Service() {
         if (fresh.isEmpty()) return
         val now = System.currentTimeMillis()
         for (alert in fresh) {
-            val text = AlertMessages.alert(alert.type, child.name, alert.timeMillis, now)
-            PushNotifications.show(this, text.title, text.body, tag = "${child.uid}-${alert.type.name}")
+            val text = AlertMessages.alert(alert.type, child.name, alert.timeMillis, now, alert.zone)
+            // Arriving at a zone replaces the note about leaving it, and the other way round.
+            val tag = if (alert.zone != null) "${child.uid}-ZONE-${alert.zone}" else "${child.uid}-${alert.type.name}"
+            PushNotifications.show(this, text.title, text.body, tag = tag)
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
     }

@@ -9,6 +9,7 @@ data class DemoChild(
     val location: ChildLocation,
     /** Newest first, like the alerts a real child phone reports. */
     val alerts: List<Alert>,
+    val zones: List<Zone> = emptyList(),
 )
 
 /**
@@ -80,8 +81,16 @@ object Demo {
                 batteryPercent = 76,
             ),
             alerts = listOf(
+                Alert(AlertType.ZONE_ENTER, nowMillis - 25 * MINUTE, "Park"),
+                Alert(AlertType.ZONE_EXIT, nowMillis - 40 * MINUTE, "School"),
                 Alert(AlertType.PIN_USED, nowMillis - 3 * HOUR),
                 Alert(AlertType.SETTINGS_BLOCKED, nowMillis - 26 * HOUR),
+            ),
+            // She is in the park now, and left school a while ago.
+            zones = listOf(
+                Zone("demo-zone-1", "Home", 51.5145, -0.1760, 150),
+                Zone("demo-zone-2", "School", 51.5008, -0.1770, 200),
+                Zone("demo-zone-3", "Park", 51.5079, -0.1657, 300),
             ),
         )
 
@@ -128,6 +137,13 @@ object Demo {
         longitude = location.longitude + 0.0006,
         timeMillis = nowMillis,
     )
+
+    /** Adds [zone], or replaces the zone with the same id. A new zone gets an id here. */
+    fun withZone(zones: List<Zone>, zone: Zone): List<Zone> = when {
+        zone.id.isEmpty() -> zones + zone.copy(id = "demo-zone-${(zones.size + 1..zones.size + Zones.MAX_ZONES + 1).first { n -> zones.none { it.id == "demo-zone-$n" } }}")
+        zones.any { it.id == zone.id } -> zones.map { if (it.id == zone.id) zone else it }
+        else -> zones + zone
+    }
 
     fun withAppRule(rules: ChildRules, packageName: String, rule: AppRule): ChildRules =
         rules.copy(apps = rules.apps + (packageName to rule))

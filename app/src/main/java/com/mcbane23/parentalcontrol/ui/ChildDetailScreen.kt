@@ -38,6 +38,7 @@ import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.DeviceStatus
 import com.mcbane23.parentalcontrol.data.Member
+import com.mcbane23.parentalcontrol.data.Zone
 
 /** What the limit dialog is currently editing: the daily limit, or one app's limit. */
 private data class LimitTarget(val title: String, val packageName: String?, val current: Int?)
@@ -58,6 +59,8 @@ fun ChildDetailScreen(
     onSetDailyLimit: (Int?) -> Unit,
     onSetAppBlocked: (String, Boolean) -> Unit,
     onSetAppLimit: (String, Int?) -> Unit,
+    zones: List<Zone>,
+    onOpenZones: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -67,7 +70,7 @@ fun ChildDetailScreen(
         header = { AppHeader(title = child.name, onBack = onBack) },
         first = {
             item { StatusCard(status) }
-            item { LocationCard(child.name, location, canManage, busy, onRefreshLocation) }
+            item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones, onOpenZones) }
             item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
             if (alerts.isNotEmpty()) {
                 item { AlertsCard(alerts) }
