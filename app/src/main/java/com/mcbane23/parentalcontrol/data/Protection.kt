@@ -49,6 +49,8 @@ enum class AlertType {
     /** The phone arrived in a zone a parent drew on the map. */
     ZONE_ENTER,
     ZONE_EXIT,
+    /** The phone's Location switch was turned off, so its position cannot be found. */
+    LOCATION_OFF,
 }
 
 /** @param zone for the two zone alerts: the name of the zone */

@@ -1,13 +1,20 @@
 package com.mcbane23.parentalcontrol.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +85,44 @@ fun ChildHomeScreen(
     val askBackground = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { resumes++ }
+    // Android closes its "activate device admin" screen at once when it is started as a new
+    // task, so this one is launched from the activity itself.
+    val askAdmin = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { resumes++ }
+
+    // Android does not let an app switch Location on by itself. This shows the system's own
+    // "turn on location" dialog, which takes one tap; where it cannot be shown, the settings open.
+    val askSwitchOn = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { resumes++ }
+    fun askToSwitchLocationOn() {
+        val wanted = LocationSettingsRequest.Builder()
+            .addLocationRequest(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 60_000L).build())
+            .setAlwaysShow(true)
+            .build()
+        runCatching {
+            LocationServices.getSettingsClient(context).checkLocationSettings(wanted)
+                .addOnSuccessListener { resumes++ }
+                .addOnFailureListener { error ->
+                    val shown = (error as? ResolvableApiException)?.let { resolvable ->
+                        runCatching {
+                            askSwitchOn.launch(IntentSenderRequest.Builder(resolvable.resolution).build())
+                        }.isSuccess
+                    } ?: false
+                    if (!shown) context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+        }.onFailure { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+    }
+    // Asked once by itself when the app is opened; after that only from the button.
+    var askedToSwitchOn by rememberSaveable { mutableStateOf(false) }
+    val locationIsOff = snapshot?.status?.let { it.locationAccess && !it.locationOn } == true
+    LaunchedEffect(locationIsOff) {
+        if (locationIsOff && !askedToSwitchOn) {
+            askedToSwitchOn = true
+            askToSwitchLocationOn()
+        }
+    }
 
     LaunchedEffect(resumes) {
         LocationService.start(context)
@@ -177,14 +223,35 @@ fun ChildHomeScreen(
             }
         }
 
+        if (status != null && status.locationAccess && !status.locationOn) {
+            SetupCard(
+                icon = Icons.Filled.LocationOn,
+                title = "Location is switched off",
+                body = "Location is switched off in this phone's settings, so its position cannot be " +
+                    "shared. The app cannot switch it on by itself: tap the button and confirm. " +
+                    "If there is a Location accuracy setting, switch that on too.",
+                button = "Switch on location",
+                onClick = { askToSwitchLocationOn() },
+                secondButton = "Location settings",
+                onSecondClick = { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+            )
+        }
+
         if (status != null && !status.deviceAdmin) {
             SetupCard(
                 icon = Icons.Filled.Lock,
                 title = "4. Uninstall protection",
                 body = "Stops the app from being uninstalled from this phone. Tap Activate on the next screen. " +
-                    "If the parent PIN is asked for first, enter it and tap this button again.",
+                    "If the parent PIN is asked for first, enter it and tap this button again.\n\n" +
+                    "If nothing opens: tap Device admin apps, choose Parental Control and switch it on. " +
+                    "The rules and location work without this step too.",
                 button = "Switch on protection",
-                onClick = { context.open(AdminReceiver.activationIntent(context)) },
+                onClick = {
+                    runCatching { askAdmin.launch(AdminReceiver.activationIntent(context)) }
+                        .onFailure { context.openDeviceAdminApps() }
+                },
+                secondButton = "Device admin apps",
+                onSecondClick = { context.openDeviceAdminApps() },
             )
         }
 
@@ -328,6 +395,11 @@ private fun Context.openAppInfo() {
     open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 }
 
-private fun Context.open(intent: Intent) {
-    runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+/** The system's list of device admin apps, or the security settings where it is found. */
+private fun Context.openDeviceAdminApps() {
+    val list = Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.DeviceAdminSettings"))
+    if (!open(list) && !open(Intent(Settings.ACTION_SECURITY_SETTINGS))) open(Intent(Settings.ACTION_SETTINGS))
 }
+
+private fun Context.open(intent: Intent): Boolean =
+    runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess

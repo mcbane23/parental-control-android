@@ -36,6 +36,8 @@ object AlertMessages {
                 "The phone entered the zone $place."
             AlertType.ZONE_EXIT -> "left $place" to
                 "The phone left the zone $place."
+            AlertType.LOCATION_OFF -> "location was switched off" to
+                "Location was switched off in the phone's settings, so its position cannot be found."
         }
         val age = nowMillis - atMillis
         val body = if (age > LATE_MS) "$text This happened ${ago(age)}." else text

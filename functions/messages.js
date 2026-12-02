@@ -44,6 +44,10 @@ const TEXTS = {
     title: (name, zone) => `${name}: left ${zone}`,
     body: (zone) => `The phone left the zone ${zone}.`,
   },
+  LOCATION_OFF: {
+    title: (name) => `${name}: location was switched off`,
+    body: "Location was switched off in the phone's settings, so its position cannot be found.",
+  },
 };
 
 /** The valid events of a reports/alerts document, as [{type, at, zone?}]. */
