@@ -76,6 +76,7 @@ object Demo {
                 requireMobileData = true,
                 pinSalt = "demo",
                 pinHash = "demo",
+                pinLength = 4,
             ),
             location = ChildLocation(
                 latitude = 51.5079,
@@ -164,5 +165,9 @@ object Demo {
 
     /** The demo never keeps the PIN that was typed, only whether one counts as set. */
     fun withPin(rules: ChildRules, set: Boolean): ChildRules =
-        rules.copy(pinSalt = if (set) "demo" else null, pinHash = if (set) "demo" else null)
+        rules.copy(
+            pinSalt = if (set) "demo" else null,
+            pinHash = if (set) "demo" else null,
+            pinLength = if (set) 4 else null,
+        )
 }

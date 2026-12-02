@@ -130,7 +130,7 @@ On each parent's phone, with app version 0.8.0 or newer:
 ## 5. Try it
 
 With a parent PIN set for the child: on the child's phone open **Settings > Apps > Parental
-Control**. The PIN screen appears, and within a few seconds the parent's phone shows
+Control**. The PIN pad appears, and within a few seconds the parent's phone shows
 "protected settings were opened". This alert is sent at most once every 10 minutes.
 
 ## If something does not arrive

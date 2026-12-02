@@ -45,8 +45,8 @@ import kotlinx.coroutines.withContext
  *
  * It sees which app comes to the front, checks it against the parent's rules and covers
  * it with [BlockOverlay] when it is not allowed. It also reports usage to the family,
- * locks apps while mobile data is switched off away from Wi-Fi, and asks for the parent
- * PIN on the settings screens that could remove or switch off this app.
+ * locks apps while mobile data is switched off away from Wi-Fi, and covers the settings
+ * screens that could remove or switch off this app with a PIN pad for the parent PIN.
  * On a parent's phone it does nothing.
  */
 class GuardAccessibilityService : AccessibilityService() {
@@ -76,6 +76,8 @@ class GuardAccessibilityService : AccessibilityService() {
     private var otherAppLabels: Set<String> = emptySet()
     private var guardJob: Job? = null
     private var lastPinPromptAt = 0L
+    private val pinOverlay = PinOverlay(this, onCancel = ::pinCancelled)
+    private var pinPageMisses = 0
 
     private val overlay = BlockOverlay(this, onOk = ::blockAcknowledged, onOpenNetwork = ::openNetworkSettings)
     private var recheckJob: Job? = null
@@ -124,7 +126,10 @@ class GuardAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         lastEventPackage = pkg
         lastEventClass = event.className?.toString()
-        if (pkg in GUARDED_PACKAGES) watchSettings()
+        // While the PIN pad is up, another app coming to the front means the screen it covered is gone.
+        if (pkg in GUARDED_PACKAGES || (pinOverlay.showing && pkg != packageName && pkg !in SYSTEM_UI_PACKAGES)) {
+            watchSettings()
+        }
         // Decide at once from the usage already known, so a blocked app is covered before it
         // can be used. Then look again with fresh numbers, at whatever is in front by then.
         runCatching { enforce(pkg) }
@@ -148,6 +153,7 @@ class GuardAccessibilityService : AccessibilityService() {
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
         overlay.hide()
+        pinOverlay.hide()
         scope.cancel()
         super.onDestroy()
     }
@@ -188,6 +194,7 @@ class GuardAccessibilityService : AccessibilityService() {
                     rulesLoaded = true
                     GuardState.pinSalt = it.pinSalt
                     GuardState.pinHash = it.pinHash
+                    GuardState.pinLength = it.pinLength
                     updateDataLock()
                 }
         }
@@ -350,11 +357,28 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Closes a screen about this app and asks for the parent PIN. Returns true if it did. */
+    /**
+     * Covers a screen about this app with the PIN pad, and takes the pad away again once
+     * that screen is gone. Returns true if such a screen is open and locked.
+     */
     private fun guardSettings(): Boolean {
-        if (familyId == null || !GuardState.armed || GuardState.isUnlocked()) return false
-        // Our own PIN screen is already in front.
-        if (rootInActiveWindow?.packageName?.toString() == packageName) return false
+        if (familyId == null || !GuardState.armed || GuardState.isUnlocked()) {
+            pinOverlay.hide()
+            return false
+        }
+        // One of our own screens is in front, such as the PIN screen used when the pad cannot be drawn.
+        if (!pinOverlay.showing && rootInActiveWindow?.packageName?.toString() == packageName) return false
+        if (protectedPageOpen()) {
+            pinPageMisses = 0
+            askForPin()
+            return true
+        }
+        // A screen can read as empty for a moment while it changes, so one look is not enough.
+        if (pinOverlay.showing && ++pinPageMisses >= PIN_PAGE_MISSES) pinOverlay.hide()
+        return false
+    }
+
+    private fun protectedPageOpen(): Boolean {
         val ownLabel = getString(R.string.app_name)
         val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList())
             .ifEmpty { listOfNotNull(rootInActiveWindow) }
@@ -363,10 +387,7 @@ class GuardAccessibilityService : AccessibilityService() {
             if (pkg !in GUARDED_PACKAGES) continue
             // The "Allow Parental Control to ...?" question during setup is not a way out.
             if (pkg in PERMISSION_PACKAGES && lastEventClass?.contains("GrantPermissions") == true) continue
-            if (SettingsGuard.isProtectedPage(visibleTexts(root), ownLabel, otherAppLabels)) {
-                askForPin()
-                return true
-            }
+            if (SettingsGuard.isProtectedPage(visibleTexts(root), ownLabel, otherAppLabels)) return true
         }
         return false
     }
@@ -388,14 +409,27 @@ class GuardAccessibilityService : AccessibilityService() {
         return texts
     }
 
+    /**
+     * Asks for the parent PIN right on top of the protected screen. With the right PIN the
+     * pad goes away and the screen underneath is there to use, exactly where it was opened.
+     */
     private fun askForPin() {
+        if (pinOverlay.showing) return
+        Alerts.log(this, AlertType.SETTINGS_BLOCKED, minGapMs = SETTINGS_ALERT_GAP_MS)
+        pinPageMisses = 0
+        if (pinOverlay.show()) return
+        // Android refused the window: fall back to the PIN screen of the app.
         val now = SystemClock.elapsedRealtime()
         if (now - lastPinPromptAt < PIN_PROMPT_GAP_MS) return
         lastPinPromptAt = now
-        Alerts.log(this, AlertType.SETTINGS_BLOCKED, minGapMs = SETTINGS_ALERT_GAP_MS)
         // Leave the screen first, so nothing on it can be tapped while the PIN screen opens.
         performGlobalAction(GLOBAL_ACTION_BACK)
         startActivity(PinActivity.intent(this))
+    }
+
+    /** Cancel on the PIN pad: the protected screen must not stay open underneath. */
+    private fun pinCancelled() {
+        performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
     private suspend fun report() {
@@ -427,6 +461,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val GUARD_CHECK_DELAYS_MS = listOf(0L, 150L, 250L, 500L, 800L)
         const val MAX_NODES = 600
         const val PIN_PROMPT_GAP_MS = 1_500L
+        const val PIN_PAGE_MISSES = 2
         const val SETTINGS_ALERT_GAP_MS = 10 * 60_000L
 
         val PERMISSION_PACKAGES = setOf(

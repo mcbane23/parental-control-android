@@ -13,6 +13,7 @@ object GuardState {
 
     @Volatile var pinSalt: String? = null
     @Volatile var pinHash: String? = null
+    @Volatile var pinLength: Int? = null
 
     @Volatile private var unlockedUntil = 0L
     @Volatile private var lockedOutUntil = 0L

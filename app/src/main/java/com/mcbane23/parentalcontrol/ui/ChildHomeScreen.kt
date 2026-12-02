@@ -242,7 +242,7 @@ fun ChildHomeScreen(
                 icon = Icons.Filled.Lock,
                 title = "4. Uninstall protection",
                 body = "Stops the app from being uninstalled from this phone. Tap Activate on the next screen. " +
-                    "If the parent PIN is asked for first, enter it and tap this button again.\n\n" +
+                    "If the parent PIN is asked for first, enter it and carry on.\n\n" +
                     "If nothing opens: tap Device admin apps, choose Parental Control and switch it on. " +
                     "The rules and location work without this step too.",
                 button = "Switch on protection",

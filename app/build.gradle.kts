@@ -15,8 +15,8 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.10.2"
+        versionCode = 17
+        versionName = "0.11.0"
     }
 
     // Debug builds, local or on GitHub, are signed with the debug key kept in the repository.

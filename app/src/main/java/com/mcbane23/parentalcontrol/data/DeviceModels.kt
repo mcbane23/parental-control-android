@@ -73,6 +73,8 @@ data class ChildRules(
     /** Salt and hash of the parent PIN, see [ParentPin]. Null until a parent sets one. */
     val pinSalt: String? = null,
     val pinHash: String? = null,
+    /** How many digits the PIN has, so the PIN pad can accept it without an OK button. */
+    val pinLength: Int? = null,
 ) {
     val pinSet: Boolean get() = !pinSalt.isNullOrEmpty() && !pinHash.isNullOrEmpty()
 }

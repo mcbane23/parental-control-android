@@ -60,6 +60,29 @@ class ProtectionTest {
     }
 
     @Test
+    fun pinOfKnownLengthIsCheckedOnItsLastDigit() {
+        assertFalse(ParentPin.shouldCheck(3, 4))
+        assertTrue(ParentPin.shouldCheck(4, 4))
+        assertTrue(ParentPin.isFinal(4, 4))
+        assertFalse(ParentPin.shouldCheck(4, 6))
+        assertFalse(ParentPin.isFinal(5, 6))
+        assertTrue(ParentPin.shouldCheck(6, 6))
+        assertEquals(6, ParentPin.entryLength(6))
+    }
+
+    @Test
+    fun pinOfUnknownLengthIsTriedAtEveryLengthItCanHave() {
+        for (stored in listOf(null, 0, 3, 9)) {
+            assertFalse(ParentPin.shouldCheck(3, stored))
+            assertTrue(ParentPin.shouldCheck(4, stored))
+            assertFalse(ParentPin.isFinal(4, stored))
+            assertTrue(ParentPin.shouldCheck(8, stored))
+            assertTrue(ParentPin.isFinal(8, stored))
+            assertEquals(8, ParentPin.entryLength(stored))
+        }
+    }
+
+    @Test
     fun pinMustBeFourToEightDigits() {
         assertTrue(ParentPin.isValid("1234"))
         assertTrue(ParentPin.isValid("12345678"))

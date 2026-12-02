@@ -28,6 +28,25 @@ object ParentPin {
     fun matches(pin: String, salt: String, hash: String): Boolean =
         MessageDigest.isEqual(hash(pin, salt).toByteArray(), hash.toByteArray())
 
+    /** The stored length if it is one a PIN can have. PINs set before 0.11.0 have none stored. */
+    fun knownLength(pinLength: Int?): Int? = pinLength?.takeIf { it in MIN_LENGTH..MAX_LENGTH }
+
+    /** How many digits the PIN pad takes before it stops accepting more. */
+    fun entryLength(pinLength: Int?): Int = knownLength(pinLength) ?: MAX_LENGTH
+
+    /**
+     * Whether [entered] digits should be compared with the PIN now, with no OK button. With
+     * a known length that is the moment the last digit is typed. Without one, every length
+     * a PIN can have is tried, so the right PIN is still taken the moment it is complete.
+     */
+    fun shouldCheck(entered: Int, pinLength: Int?): Boolean {
+        val known = knownLength(pinLength)
+        return if (known != null) entered == known else entered in MIN_LENGTH..MAX_LENGTH
+    }
+
+    /** Whether digits that did not match count as a wrong PIN, or more may still follow. */
+    fun isFinal(entered: Int, pinLength: Int?): Boolean = entered >= entryLength(pinLength)
+
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
 
