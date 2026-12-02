@@ -31,6 +31,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.mcbane23.parentalcontrol.MainActivity
 import com.mcbane23.parentalcontrol.R
+import com.mcbane23.parentalcontrol.push.AlertWatchService
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.DeviceRepository
 import com.mcbane23.parentalcontrol.data.FamilyRepository
@@ -223,11 +224,17 @@ object LocationPermissions {
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }
 
-/** Restarts location sharing after the phone reboots or the app is updated. */
+/**
+ * After the phone reboots or the app is updated: restarts location sharing on a child's
+ * phone and the watch for alerts on a parent's phone. Each does nothing on the other kind.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> LocationService.start(context)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                LocationService.start(context)
+                AlertWatchService.sync(context)
+            }
         }
     }
 }

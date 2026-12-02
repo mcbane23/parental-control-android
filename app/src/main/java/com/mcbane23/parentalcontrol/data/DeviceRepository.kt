@@ -5,6 +5,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -92,6 +93,13 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 mobileData = doc.getBoolean("mobileData") != false,
             )
         }
+
+    /**
+     * When the child phone last reported, asked from the server and never from the copy on
+     * this phone. 0 when it has not reported yet. Fails when this phone is offline.
+     */
+    suspend fun lastSeenFromServer(familyId: String, childUid: String): Long =
+        device(familyId, childUid).get(Source.SERVER).await().getTimestamp("lastSeen")?.toDate()?.time ?: 0L
 
     fun apps(familyId: String, childUid: String): Flow<List<AppUsage>> =
         usageDoc(familyId, childUid).snapshots { doc ->

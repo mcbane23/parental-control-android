@@ -2,7 +2,7 @@
 
 The app uses Firebase for sign-in and for syncing data between the parent and child phones.
 This is a one-time setup and takes about ten minutes. The free Spark plan is enough for
-everything except push notifications, which need the Blaze plan: see
+everything, including notifications for parents: see
 [push-notifications.md](push-notifications.md).
 
 ## 1. Create the project

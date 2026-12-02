@@ -1,0 +1,73 @@
+package com.mcbane23.parentalcontrol.data
+
+/** The words of one notification on a parent's phone. */
+data class AlertText(val title: String, val body: String)
+
+/** Same wording as functions/messages.js, which sends these from a server instead. */
+object AlertMessages {
+    /** An alert that sat on an offline phone for longer than this says how old it is. */
+    const val LATE_MS = 10 * 60_000L
+
+    fun alert(type: AlertType, childName: String, atMillis: Long, nowMillis: Long): AlertText {
+        val name = childName.ifBlank { "Child phone" }
+        val (title, text) = when (type) {
+            AlertType.DATA_OFF -> "mobile data was cut off" to
+                "Mobile data was switched off or flight mode was on, away from Wi-Fi. Apps were locked."
+            AlertType.DATA_ON -> "connected again" to
+                "The phone has a connection again. Apps were unlocked."
+            AlertType.ADMIN_OFF -> "uninstall protection is off" to
+                "Uninstall protection was switched off. The app can now be removed from the phone."
+            AlertType.GUARD_OFF -> "rules are not applied" to
+                "The accessibility permission was switched off, so limits and blocked apps do not work."
+            AlertType.SETTINGS_BLOCKED -> "protected settings were opened" to
+                "A settings screen about Parental Control was opened and closed again."
+            AlertType.PIN_WRONG -> "wrong parent PIN" to
+                "The wrong PIN was entered several times."
+            AlertType.PIN_USED -> "parent PIN was used" to
+                "Protected settings were opened with the parent PIN."
+        }
+        val age = nowMillis - atMillis
+        val body = if (age > LATE_MS) "$text This happened ${ago(age)}." else text
+        return AlertText("$name: $title", body)
+    }
+
+    fun unreachable(childName: String, silentMs: Long): AlertText = AlertText(
+        title = "${childName.ifBlank { "Child phone" }}: phone is not reachable",
+        body = "Nothing was heard from the phone since ${ago(silentMs)}. " +
+            "It may be switched off, without signal or cut off from the internet.",
+    )
+
+    /** "25 minutes ago", "3 hours ago", "2 days ago". */
+    fun ago(ms: Long): String {
+        val minutes = Math.round(ms / 60_000.0)
+        if (minutes < 60) return "$minutes minutes ago"
+        val hours = Math.round(minutes / 60.0)
+        if (hours < 24) return if (hours == 1L) "1 hour ago" else "$hours hours ago"
+        val days = Math.round(hours / 24.0)
+        return if (days == 1L) "1 day ago" else "$days days ago"
+    }
+}
+
+/** What a parent's phone decides while it watches the children's phones by itself. */
+object AlertWatch {
+    /** A phone that reconnects after a long time does not flood the parent. */
+    const val MAX_AT_ONCE = 5
+
+    /** Child phones report every 2 minutes while they are awake and online. */
+    const val SILENT_MS = 60 * 60_000L
+
+    /**
+     * The alerts to show now: those newer than the newest one already shown, oldest first.
+     *
+     * @param shownUntilMillis time of the newest alert shown so far, or when watching started
+     */
+    fun fresh(alerts: List<Alert>, shownUntilMillis: Long): List<Alert> =
+        alerts.filter { it.timeMillis > shownUntilMillis }.sortedBy { it.timeMillis }.takeLast(MAX_AT_ONCE)
+
+    /**
+     * Whether to tell the parent that a phone went quiet. Once per silence: [notifiedForMillis]
+     * is the last-seen time that was already reported.
+     */
+    fun isNewSilence(lastSeenMillis: Long, nowMillis: Long, notifiedForMillis: Long): Boolean =
+        lastSeenMillis > 0 && nowMillis - lastSeenMillis > SILENT_MS && lastSeenMillis != notifiedForMillis
+}

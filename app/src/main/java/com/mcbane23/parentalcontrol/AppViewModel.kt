@@ -299,7 +299,7 @@ class AppViewModel(
                 _state.update { it.copy(screen = Screen.ParentHome(family, profile.uid), push = pushSettings) }
                 watchMembers(family.id)
                 if (pushSettings.enabled) {
-                    // Keeps the registration fresh; the server forgets phones it has not seen for long.
+                    // Makes sure the watch for alerts runs again, for example after the app was stopped.
                     viewModelScope.launch { runCatching { push?.save(family.id, profile.uid, pushSettings) } }
                 }
             }
