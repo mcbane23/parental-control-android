@@ -21,8 +21,9 @@ import kotlinx.coroutines.tasks.await
  *  - reports/usage          -> day, apps: { package: { label, ms } }
  *  - reports/location       -> lat, lng, accuracy, time, battery
  *  - settings/locate        -> at (a parent asking for a fresh position)
- *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes } },
- *                              requireMobileData, pinSalt, pinHash
+ *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
+ *                              groups: { id: { name, limitMinutes } }, requireMobileData,
+ *                              pinSalt, pinHash
  *
  * Usage and rules each live in a single document so that a sync is one write, not one per app.
  */
@@ -117,7 +118,15 @@ class DeviceRepository(private val db: FirebaseFirestore) {
     fun rules(familyId: String, childUid: String): Flow<ChildRules> =
         rulesDoc(familyId, childUid).snapshots { doc ->
             val apps = doc.get("apps") as? Map<*, *> ?: emptyMap<Any, Any>()
+            val groups = doc.get("groups") as? Map<*, *> ?: emptyMap<Any, Any>()
             ChildRules(
+                groups = AppGroups.sorted(
+                    groups.mapNotNull { (id, value) ->
+                        val fields = value as? Map<*, *> ?: return@mapNotNull null
+                        val minutes = (fields["limitMinutes"] as? Number)?.toInt() ?: return@mapNotNull null
+                        AppGroup(id.toString(), fields["name"]?.toString().orEmpty(), minutes)
+                    },
+                ),
                 dailyLimitMinutes = doc.getLong("dailyLimitMinutes")?.toInt(),
                 requireMobileData = doc.getBoolean("requireMobileData") != false,
                 pinSalt = doc.getString("pinSalt"),
@@ -127,6 +136,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                     pkg.toString() to AppRule(
                         blocked = fields["blocked"] == true,
                         limitMinutes = (fields["limitMinutes"] as? Number)?.toInt(),
+                        group = fields["group"] as? String,
                     )
                 }.toMap(),
             )
@@ -212,10 +222,29 @@ class DeviceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun setAppRule(familyId: String, childUid: String, packageName: String, rule: AppRule) {
-        val value = mapOf("blocked" to rule.blocked, "limitMinutes" to rule.limitMinutes)
+        val value = mapOf("blocked" to rule.blocked, "limitMinutes" to rule.limitMinutes, "group" to rule.group)
         rulesDoc(familyId, childUid)
             .set(mapOf("apps" to mapOf(packageName to value)), SetOptions.merge())
             .await()
+    }
+
+    /** Adds a group, or changes the name and limit of the one with the same id. */
+    suspend fun saveGroup(familyId: String, childUid: String, group: AppGroup) {
+        val value = mapOf("name" to group.name, "limitMinutes" to group.limitMinutes)
+        rulesDoc(familyId, childUid)
+            .set(mapOf("groups" to mapOf(group.id to value)), SetOptions.merge())
+            .await()
+    }
+
+    /**
+     * Removes a group in one write, together with moving [members], the apps that were in
+     * it, back to the default group.
+     */
+    suspend fun deleteGroup(familyId: String, childUid: String, groupId: String, members: Collection<String>) {
+        val fields = HashMap<String, Any>()
+        fields["groups"] = mapOf(groupId to FieldValue.delete())
+        if (members.isNotEmpty()) fields["apps"] = members.associateWith { mapOf("group" to null) }
+        rulesDoc(familyId, childUid).set(fields, SetOptions.merge()).await()
     }
 
     private fun <T> DocumentReference.snapshots(map: (DocumentSnapshot) -> T): Flow<T> = callbackFlow {

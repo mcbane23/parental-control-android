@@ -134,7 +134,9 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSetParentPin = viewModel::setParentPin,
                         onSetDailyLimit = viewModel::setDailyLimit,
                         onSetAppBlocked = viewModel::setAppBlocked,
-                        onSetAppLimit = viewModel::setAppLimit,
+                        onSetAppRule = viewModel::setAppGroupAndLimit,
+                        onSaveGroup = viewModel::saveGroup,
+                        onDeleteGroup = viewModel::deleteGroup,
                         onBack = viewModel::closeChild,
                     )
                     is Screen.ChildHome -> ChildHomeScreen(

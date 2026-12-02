@@ -50,6 +50,7 @@ import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.DeviceStatus
 import com.mcbane23.parentalcontrol.data.Family
+import com.mcbane23.parentalcontrol.data.RuleEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -214,7 +215,13 @@ fun ChildHomeScreen(
         AppCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CardHeader(Icons.Filled.DateRange, "Today")
-                val used = status?.usedTodayMs ?: 0L
+                // Each group of apps has its own time. The ring is for the default group.
+                val groupUsed = RuleEngine.groupUsage(
+                    rules,
+                    snapshot?.usageMs.orEmpty(),
+                    snapshot?.apps.orEmpty().map { it.packageName },
+                )
+                val used = groupUsed[null] ?: 0L
                 val limit = rules.dailyLimitMinutes
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -241,6 +248,20 @@ fun ChildHomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+                rules.groups.forEach { group ->
+                    val groupMs = groupUsed[group.id] ?: 0L
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(group.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text(
+                                "${formatDuration(groupMs)} of ${formatMinutes(group.limitMinutes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        UsageBar(groupMs / (group.limitMinutes * 60_000f))
                     }
                 }
             }

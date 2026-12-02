@@ -63,10 +63,14 @@ object Demo {
             apps = miaApps,
             rules = ChildRules(
                 dailyLimitMinutes = 180,
+                groups = listOf(AppGroup("demo-learning", "Learning", limitMinutes = 240)),
                 apps = mapOf(
                     "com.google.android.youtube" to AppRule(limitMinutes = 60),
                     "com.zhiliaoapp.musically" to AppRule(limitMinutes = 45),
                     "com.instagram.android" to AppRule(blocked = true),
+                    "com.duolingo" to AppRule(group = "demo-learning"),
+                    "com.android.chrome" to AppRule(group = "demo-learning"),
+                    "com.whatsapp" to AppRule(group = AppGroups.ALWAYS),
                 ),
                 requireMobileData = true,
                 pinSalt = "demo",
@@ -131,6 +135,16 @@ object Demo {
 
     fun withAppRule(rules: ChildRules, packageName: String, rule: AppRule): ChildRules =
         rules.copy(apps = rules.apps + (packageName to rule))
+
+    /** Adds [group], or replaces the group with the same id. */
+    fun withGroup(rules: ChildRules, group: AppGroup): ChildRules =
+        rules.copy(groups = AppGroups.sorted(rules.groups.filter { it.id != group.id } + group))
+
+    /** Removes a group and moves its apps back to the default group. */
+    fun withoutGroup(rules: ChildRules, groupId: String): ChildRules = rules.copy(
+        groups = rules.groups.filter { it.id != groupId },
+        apps = rules.apps.mapValues { (_, rule) -> if (rule.group == groupId) rule.copy(group = null) else rule },
+    )
 
     /** The demo never keeps the PIN that was typed, only whether one counts as set. */
     fun withPin(rules: ChildRules, set: Boolean): ChildRules =

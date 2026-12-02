@@ -192,8 +192,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val reason = if (dataLocked) {
             BlockReason.MOBILE_DATA_OFF
         } else {
-            val total = UsageTracker.countedTotal(usage, apps.keys - exempt)
-            RuleEngine.check(pkg, rules, usage, total) ?: return
+            RuleEngine.check(pkg, rules, usage, apps.keys - exempt) ?: return
         }
         performGlobalAction(GLOBAL_ACTION_HOME)
         startActivity(BlockedActivity.intent(this, apps[pkg] ?: pkg, reason))

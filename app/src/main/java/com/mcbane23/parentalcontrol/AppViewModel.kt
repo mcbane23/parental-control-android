@@ -5,6 +5,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mcbane23.parentalcontrol.data.Alert
+import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
@@ -189,13 +190,28 @@ class AppViewModel(
         requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule.copy(blocked = blocked))
     }
 
-    fun setAppLimit(packageName: String, minutes: Int?) = launchAction {
+    /** Sets which group an app is in and its own limit, the two things the app dialog edits. */
+    fun setAppGroupAndLimit(packageName: String, group: String?, minutes: Int?) = launchAction {
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
-        val rule = _state.value.childRules.apps[packageName] ?: AppRule()
-        if (updateDemoChild { it.copy(rules = Demo.withAppRule(it.rules, packageName, rule.copy(limitMinutes = minutes))) }) {
-            return@launchAction
-        }
-        requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule.copy(limitMinutes = minutes))
+        val current = _state.value.childRules.apps[packageName] ?: AppRule()
+        val rule = current.copy(group = group, limitMinutes = minutes)
+        if (updateDemoChild { it.copy(rules = Demo.withAppRule(it.rules, packageName, rule)) }) return@launchAction
+        requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule)
+    }
+
+    /** Adds a group of apps with a shared limit, or changes the one with the same id. */
+    fun saveGroup(group: AppGroup) = launchAction {
+        if (updateDemoChild { it.copy(rules = Demo.withGroup(it.rules, group)) }) return@launchAction
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        requireDevices().saveGroup(detail.family.id, detail.child.uid, group)
+    }
+
+    /** Removes a group. Its apps go back to the default group. */
+    fun deleteGroup(groupId: String) = launchAction {
+        if (updateDemoChild { it.copy(rules = Demo.withoutGroup(it.rules, groupId)) }) return@launchAction
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        val members = _state.value.childRules.apps.filterValues { it.group == groupId }.keys
+        requireDevices().deleteGroup(detail.family.id, detail.child.uid, groupId, members)
     }
 
     fun setRequireMobileData(required: Boolean) = launchAction {
