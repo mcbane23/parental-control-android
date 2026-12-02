@@ -23,7 +23,7 @@ import kotlinx.coroutines.tasks.await
  *  - settings/locate        -> at (a parent asking for a fresh position)
  *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
  *                              groups: { id: { name, limitMinutes } }, requireMobileData,
- *                              pinSalt, pinHash
+ *                              pinSalt, pinHash, pinLength
  *  - settings/zones         -> zones: [ { id, name, lat, lng, radius } ]
  *
  * Usage and rules each live in a single document so that a sync is one write, not one per app.
@@ -137,6 +137,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 requireMobileData = doc.getBoolean("requireMobileData") != false,
                 pinSalt = doc.getString("pinSalt"),
                 pinHash = doc.getString("pinHash"),
+                pinLength = doc.getLong("pinLength")?.toInt(),
                 apps = apps.mapNotNull { (pkg, value) ->
                     val fields = value as? Map<*, *> ?: return@mapNotNull null
                     pkg.toString() to AppRule(
@@ -262,6 +263,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
         val fields = mapOf(
             "pinSalt" to (salt ?: FieldValue.delete()),
             "pinHash" to (if (pin != null && salt != null) ParentPin.hash(pin, salt) else FieldValue.delete()),
+            "pinLength" to (pin?.length ?: FieldValue.delete()),
         )
         rulesDoc(familyId, childUid).set(fields, SetOptions.merge()).await()
     }

@@ -35,7 +35,7 @@ class BlockOverlay(
     private val onOpenNetwork: () -> Unit,
 ) {
     private var view: ComposeView? = null
-    private var owner: Owner? = null
+    private var owner: OverlayOwner? = null
     private var message by mutableStateOf(BlockMessage("", ""))
     private var networkButton by mutableStateOf(false)
 
@@ -52,7 +52,7 @@ class BlockOverlay(
         this.reason = reason
         if (view != null) return true
 
-        val owner = Owner()
+        val owner = OverlayOwner()
         val view = ComposeView(service).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
@@ -96,22 +96,22 @@ class BlockOverlay(
         owner?.stop()
         owner = null
     }
+}
 
-    /** Compose needs a lifecycle to run in; outside an activity it has to be supplied by hand. */
-    private class Owner : LifecycleOwner, SavedStateRegistryOwner {
-        private val registry = LifecycleRegistry(this)
-        private val controller = SavedStateRegistryController.create(this)
+/** Compose needs a lifecycle to run in; outside an activity it has to be supplied by hand. */
+internal class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
+    private val registry = LifecycleRegistry(this)
+    private val controller = SavedStateRegistryController.create(this)
 
-        override val lifecycle: Lifecycle get() = registry
-        override val savedStateRegistry: SavedStateRegistry get() = controller.savedStateRegistry
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = controller.savedStateRegistry
 
-        fun start() {
-            controller.performRestore(null)
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        }
+    fun start() {
+        controller.performRestore(null)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
 
-        fun stop() {
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        }
+    fun stop() {
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
     }
 }

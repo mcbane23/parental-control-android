@@ -30,10 +30,11 @@ Step 3 has started:
   off or flight mode is on. It never does so on Wi-Fi, on a device without a SIM, or when
   there is simply no signal. Phone calls and Settings stay reachable.
 - Uninstall protection: the app is a device admin app (with no admin powers), so Android
-  refuses to uninstall it. The accessibility service closes the settings screens about the
-  app itself (app info, uninstall, device admin, accessibility, permissions) and asks for a
-  parent PIN, which a parent sets from the dashboard. The right PIN opens those screens for
-  5 minutes.
+  refuses to uninstall it. The accessibility service covers the settings screens about the
+  app itself (app info, uninstall, device admin, accessibility, permissions) with a PIN pad
+  for the parent PIN, which a parent sets from the dashboard. The pad accepts the PIN as soon
+  as its last digit is typed and then goes away, leaving the screen that was asked for open.
+  The right PIN opens those screens for 5 minutes.
 - Zones: a parent draws up to 10 round zones per child phone on the map (home, school),
   100 to 1000 m in radius. The child phone compares each position with them and records an
   alert when it enters or leaves one. A crossing counts only when two positions in a row
