@@ -78,7 +78,10 @@ class LocationService : Service() {
     /** The phone's Location switch was flipped: say so in the notice, and look again. */
     private val switchReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!LocationPermissions.isSwitchedOn(this@LocationService)) published = false
+            if (!LocationPermissions.isSwitchedOn(this@LocationService)) {
+                published = false
+                Alerts.log(this@LocationService, AlertType.LOCATION_OFF, minGapMs = SWITCH_ALERT_GAP_MS)
+            }
             showNotification()
             locateNow()
         }
@@ -347,6 +350,7 @@ class LocationService : Service() {
         private const val MIN_INTERVAL_MS = 60_000L
         private const val RETRY_MS = 30_000L
         private const val FIX_TIMEOUT_MS = 25_000L
+        private const val SWITCH_ALERT_GAP_MS = 60_000L
         private const val STALE_REQUEST_MS = 120_000L
         private const val ZONE_PREFS = "zones"
         private const val KEY_ZONE_STATES = "states"

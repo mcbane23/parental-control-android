@@ -8,7 +8,13 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +90,39 @@ fun ChildHomeScreen(
     val askAdmin = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { resumes++ }
+
+    // Android does not let an app switch Location on by itself. This shows the system's own
+    // "turn on location" dialog, which takes one tap; where it cannot be shown, the settings open.
+    val askSwitchOn = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { resumes++ }
+    fun askToSwitchLocationOn() {
+        val wanted = LocationSettingsRequest.Builder()
+            .addLocationRequest(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 60_000L).build())
+            .setAlwaysShow(true)
+            .build()
+        runCatching {
+            LocationServices.getSettingsClient(context).checkLocationSettings(wanted)
+                .addOnSuccessListener { resumes++ }
+                .addOnFailureListener { error ->
+                    val shown = (error as? ResolvableApiException)?.let { resolvable ->
+                        runCatching {
+                            askSwitchOn.launch(IntentSenderRequest.Builder(resolvable.resolution).build())
+                        }.isSuccess
+                    } ?: false
+                    if (!shown) context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+        }.onFailure { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+    }
+    // Asked once by itself when the app is opened; after that only from the button.
+    var askedToSwitchOn by rememberSaveable { mutableStateOf(false) }
+    val locationIsOff = snapshot?.status?.let { it.locationAccess && !it.locationOn } == true
+    LaunchedEffect(locationIsOff) {
+        if (locationIsOff && !askedToSwitchOn) {
+            askedToSwitchOn = true
+            askToSwitchLocationOn()
+        }
+    }
 
     LaunchedEffect(resumes) {
         LocationService.start(context)
@@ -188,9 +228,12 @@ fun ChildHomeScreen(
                 icon = Icons.Filled.LocationOn,
                 title = "Location is switched off",
                 body = "Location is switched off in this phone's settings, so its position cannot be " +
-                    "shared. Switch it on. If there is a Location accuracy setting, switch that on too.",
-                button = "Open location settings",
-                onClick = { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                    "shared. The app cannot switch it on by itself: tap the button and confirm. " +
+                    "If there is a Location accuracy setting, switch that on too.",
+                button = "Switch on location",
+                onClick = { askToSwitchLocationOn() },
+                secondButton = "Location settings",
+                onSecondClick = { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
             )
         }
 
