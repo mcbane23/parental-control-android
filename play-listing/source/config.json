@@ -1,0 +1,13 @@
+{
+  "appName": "Parental Control",
+  "tagline": "Screen time, app limits and location for your family",
+  "familyName": "Our family",
+  "captions": {
+    "home": "All your children's phones in one place",
+    "overview": "Screen time today and on the days before",
+    "apps": "Groups of apps that share one daily limit",
+    "location": "Location, with alerts for home and school",
+    "blocked": "When the time is used up, the app locks",
+    "device": "Protected from being removed or cut off"
+  }
+}
