@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +23,12 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mcbane23.parentalcontrol.data.PairingCode
 import com.mcbane23.parentalcontrol.data.PairingCodes
 
 /** A centred, scrolling column that stays at a readable width on tablets. */
@@ -101,7 +105,7 @@ fun WelcomeScreen(busy: Boolean, onParent: () -> Unit, onChild: () -> Unit, onDe
         ChoiceCard(
             icon = Icons.Filled.Face,
             title = "This is my child's phone",
-            body = "You will need a pairing code from a parent's phone.",
+            body = "It will show a code for a parent's phone to scan.",
             enabled = !busy,
             onClick = onChild,
         )
@@ -209,42 +213,74 @@ fun ParentSetupScreen(
     }
 }
 
+/**
+ * A child's phone waiting to be paired. It shows its code, as a QR code and as text, for a
+ * parent to scan or type on their own phone, and moves on by itself once that is done.
+ *
+ * @param code the code to show, or null while it is being fetched
+ * @param failed fetching the code did not work
+ */
 @Composable
 fun ChildPairingScreen(
+    code: PairingCode?,
+    failed: Boolean,
     busy: Boolean,
-    onPair: (code: String, childName: String) -> Unit,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var childName by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-
+    BackHandler(enabled = !busy, onBack = onBack)
     ScreenColumn {
         ScreenIntro(
             icon = Icons.Filled.Phone,
             title = "Pair this phone",
-            body = "On a parent's phone, tap \"Add child's phone\" and type the code shown there.",
+            body = "On a parent's phone, tap \"Add child's phone\". Then scan this QR code with it, or type the code below.",
         )
-        OutlinedTextField(
-            value = childName,
-            onValueChange = { childName = it },
-            label = { Text("Child's name") },
-            singleLine = true,
-            shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        CodeField(code = code, onChange = { code = it })
-        Button(
-            onClick = { onPair(code, childName) },
-            enabled = !busy && PairingCodes.isWellFormed(code) && childName.isNotBlank(),
-            shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Pair") }
+        when {
+            code != null -> {
+                QrCode(PairingCodes.qrText(code.code), Modifier.widthIn(max = 240.dp).fillMaxWidth())
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        code.code,
+                        style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    )
+                }
+                Text(
+                    "The code works once and is replaced by a new one every ${PairingCodes.VALID_MINUTES - 1} minutes. " +
+                        "This screen moves on by itself when the phone is paired.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            failed -> Button(
+                onClick = onRetry,
+                enabled = !busy,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Try again") }
+            else -> {
+                CircularProgressIndicator()
+                Text(
+                    "Getting a code. This needs an internet connection.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
         TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
     }
 }
 
 @Composable
-private fun CodeField(code: String, onChange: (String) -> Unit) {
+fun CodeField(code: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = code,
         onValueChange = { onChange(PairingCodes.normalize(it).take(PairingCodes.LENGTH)) },

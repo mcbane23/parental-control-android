@@ -45,7 +45,7 @@ controlled by the sign-in settings and by `firestore.rules`, so keep those rules
 ## Trying it out
 
 1. On your phone: **I'm a parent**, sign in with Google, create the family.
-2. Tap **Add child's phone** to get a code.
-3. On your son's phone: **This is my child's phone**, enter his name and the code.
+2. On your son's phone: **This is my child's phone**. It shows a QR code with a code under it.
+3. On your phone: tap **Add child's phone**, enter his name, then **Scan the QR code** (or type the code).
 4. He should appear under **Children** on your phone within a few seconds.
 5. To add your wife: tap the gear at the top right of the home screen, then **Invite another parent**. She signs in with Google on her phone and enters the code under **Or join one with an invite code**. Use the switch next to her name to give her full control.
