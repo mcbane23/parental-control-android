@@ -26,6 +26,14 @@ object Alerts {
         prefs(context).edit().putString(KEY_FAMILY, familyId).putString(KEY_CHILD, childUid).apply()
     }
 
+    /** The family and the child this phone reports as, or null when it is not paired as a child. */
+    fun paired(context: Context): Pair<String, String>? {
+        val prefs = prefs(context)
+        val family = prefs.getString(KEY_FAMILY, null) ?: return null
+        val child = prefs.getString(KEY_CHILD, null) ?: return null
+        return family to child
+    }
+
     /** Called when the phone no longer belongs to a family: nothing is reported any more. */
     fun forget(context: Context) {
         prefs(context).edit().clear().apply()

@@ -172,7 +172,8 @@ class GuardAccessibilityService : AccessibilityService() {
         updateDataLock()
         if (!screenOn()) {
             // Nothing changes while the screen is off, except the date: after midnight, tell
-            // the parents once that the new day has started with nothing used.
+            // the parents once that the new day has started with nothing used. That the phone
+            // is still there is said by Heartbeat, which also works while the phone sleeps.
             if (lastReportDay != null && lastReportDay != UsageTracker.today()) report()
             return
         }
@@ -198,6 +199,7 @@ class GuardAccessibilityService : AccessibilityService() {
         childUid = profile.uid
         familyId = profile.familyId
         Alerts.remember(this, profile.familyId, profile.uid)
+        Heartbeat.schedule(this)
         refreshApps()
         familyJob?.cancel()
         familyJob = scope.launch {

@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol.data
 
+import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -60,7 +61,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
      * Called on the child phone. Does not wait for the server: Firestore queues the write
      * and sends it when the phone is online.
      */
-    fun report(familyId: String, childUid: String, status: DeviceStatus, apps: List<AppUsage>) {
+    fun report(familyId: String, childUid: String, status: DeviceStatus, apps: List<AppUsage>): Task<Void> {
         val batch = db.batch()
         batch.set(
             device(familyId, childUid),
@@ -88,7 +89,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
         // The same numbers under their date, so they are still there after midnight. Merged,
         // so the other days stay as they are.
         batch.set(historyDoc(familyId, childUid), historyFields(DayUsage(status.day, apps)), SetOptions.merge())
-        batch.commit()
+        return batch.commit()
     }
 
     private fun historyFields(day: DayUsage, expired: Collection<String> = emptyList()): Map<String, Any> {

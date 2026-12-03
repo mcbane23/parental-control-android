@@ -133,6 +133,10 @@
             android:foregroundServiceType="location" />
 
         <receiver
+            android:name=".child.HeartbeatReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".child.BootReceiver"
             android:exported="true">
             <intent-filter>
