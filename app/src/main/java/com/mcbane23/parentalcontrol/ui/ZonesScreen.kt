@@ -55,12 +55,9 @@ import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
-import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
@@ -407,17 +404,7 @@ fun ZoneMap(
     AndroidView(
         // The map view draws past its own edges while it is moved; keep it off its neighbours.
         modifier = modifier.clipToBounds(),
-        factory = { ctx ->
-            // OpenStreetMap asks every app to identify itself when loading map tiles.
-            Configuration.getInstance().userAgentValue = ctx.packageName
-            MapView(ctx).apply {
-                setTileSource(TileSourceFactory.MAPNIK)
-                setMultiTouchControls(true)
-                // Two fingers zoom; the built-in buttons would sit on top of the map.
-                zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-                controller.setZoom(3.0)
-            }
-        },
+        factory = { ctx -> AppMapView(ctx).apply { controller.setZoom(3.0) } },
         update = { map ->
             map.overlays.clear()
             val shown = ArrayList<GeoPoint>()
@@ -476,7 +463,7 @@ private fun MapView.showAll(points: List<GeoPoint>) {
     if (points.isEmpty()) return
     val move = {
         if (points.size == 1) {
-            controller.setZoom(16.0)
+            controller.setZoom(SINGLE_POINT_ZOOM)
             controller.setCenter(points[0])
         } else {
             zoomToBoundingBox(BoundingBox.fromGeoPoints(points), false, 64, 18.0, null)
