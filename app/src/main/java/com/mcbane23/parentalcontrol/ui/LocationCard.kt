@@ -29,10 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.Zone
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 
@@ -62,15 +59,7 @@ fun LocationCard(
             } else {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().height(260.dp).clip(MaterialTheme.shapes.small),
-                    factory = { ctx ->
-                        // OpenStreetMap asks every app to identify itself when loading map tiles.
-                        Configuration.getInstance().userAgentValue = ctx.packageName
-                        MapView(ctx).apply {
-                            setTileSource(TileSourceFactory.MAPNIK)
-                            setMultiTouchControls(true)
-                            controller.setZoom(16.0)
-                        }
-                    },
+                    factory = { ctx -> AppMapView(ctx).apply { controller.setZoom(SINGLE_POINT_ZOOM) } },
                     update = { map ->
                         val point = GeoPoint(location.latitude, location.longitude)
                         map.overlays.clear()
@@ -95,7 +84,11 @@ fun LocationCard(
                                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                             },
                         )
-                        map.controller.setCenter(point)
+                        // Only a new position moves the map, so that it stays where the parent dragged it.
+                        if (map.tag != point) {
+                            map.tag = point
+                            map.controller.setCenter(point)
+                        }
                         map.invalidate()
                     },
                     onRelease = { it.onDetach() },
