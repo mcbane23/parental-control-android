@@ -179,6 +179,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onDeleteGroup = viewModel::deleteGroup,
                         zones = state.childZones,
                         onOpenZones = viewModel::openZones,
+                        onRename = viewModel::renameChild,
                         onBack = viewModel::closeChild,
                     )
                     is Screen.ChildZones -> ZonesScreen(

@@ -32,6 +32,13 @@ data class Member(
     val fullControl: Boolean,
 )
 
+object Members {
+    const val MAX_NAME_LENGTH = 30
+
+    /** A name as it is stored: no line breaks or doubled spaces, and not longer than allowed. */
+    fun cleanName(name: String): String = name.replace(Regex("\\s+"), " ").trim().take(MAX_NAME_LENGTH)
+}
+
 data class PairingCode(
     val code: String,
     val role: Role,
