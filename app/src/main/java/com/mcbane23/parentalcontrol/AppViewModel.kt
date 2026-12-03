@@ -11,6 +11,7 @@ import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.ChildSummary
+import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.Demo
 import com.mcbane23.parentalcontrol.data.DemoChild
 import com.mcbane23.parentalcontrol.data.DeviceRepository
@@ -24,6 +25,7 @@ import com.mcbane23.parentalcontrol.data.PairingCodes
 import com.mcbane23.parentalcontrol.data.PushRepository
 import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
+import com.mcbane23.parentalcontrol.data.UsageReport
 import com.mcbane23.parentalcontrol.data.UserProfile
 import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
@@ -86,7 +88,10 @@ data class UiState(
     val push: PushSettings = PushSettings(),
     /** On a parent's phone: the child being looked at. On a child's phone: this phone. */
     val childStatus: DeviceStatus? = null,
-    val childApps: List<AppUsage> = emptyList(),
+    /** The app list as last reported, and the day it belongs to. See [UsageHistory.appsOn]. */
+    val childUsage: UsageReport = UsageReport(),
+    /** Usage per day, oldest first. */
+    val childHistory: List<DayUsage> = emptyList(),
     val childRules: ChildRules = ChildRules(),
     val childLocation: ChildLocation? = null,
     val childAlerts: List<Alert> = emptyList(),
@@ -469,9 +474,14 @@ class AppViewModel(
                         .collect { zones -> _state.update { it.copy(childZones = zones) } }
                 }
                 launch {
-                    devices.apps(familyId, childUid)
+                    devices.usage(familyId, childUid)
                         .catch { e -> _state.update { it.copy(error = e.message) } }
-                        .collect { apps -> _state.update { it.copy(childApps = apps) } }
+                        .collect { usage -> _state.update { it.copy(childUsage = usage) } }
+                }
+                launch {
+                    devices.history(familyId, childUid)
+                        .catch { e -> _state.update { it.copy(error = e.message) } }
+                        .collect { history -> _state.update { it.copy(childHistory = history) } }
                 }
             }
         }
@@ -480,7 +490,7 @@ class AppViewModel(
     private fun stopWatchingChild() {
         childJob?.cancel()
         childJob = null
-        _state.update { it.copy(childStatus = null, childApps = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList()) }
+        _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList()) }
     }
 
     /**
@@ -514,7 +524,8 @@ class AppViewModel(
         _state.update {
             it.copy(
                 childStatus = child.status,
-                childApps = child.apps,
+                childUsage = UsageReport(child.status.day, child.apps),
+                childHistory = child.history,
                 childRules = child.rules,
                 childLocation = child.location,
                 childAlerts = child.alerts,

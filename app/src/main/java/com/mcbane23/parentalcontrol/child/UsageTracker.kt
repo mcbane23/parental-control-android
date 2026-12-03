@@ -11,6 +11,7 @@ import android.os.Process
 import android.provider.Settings
 import android.telecom.TelecomManager
 import com.mcbane23.parentalcontrol.data.AppUsage
+import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.DeviceStatus
 import java.time.LocalDate
 import java.time.ZoneId
@@ -87,17 +88,39 @@ object UsageTracker {
     }
 
     /** Time each package spent in the foreground since local midnight, in milliseconds. */
-    fun usageToday(context: Context, now: Long = System.currentTimeMillis()): Map<String, Long> {
+    fun usageToday(context: Context, now: Long = System.currentTimeMillis()): Map<String, Long> =
+        usageBetween(context, startOfToday(), now)
+
+    /** Time each package spent in the foreground from [start] to [end], in milliseconds. */
+    private fun usageBetween(context: Context, start: Long, end: Long): Map<String, Long> {
         if (!hasUsageAccess(context)) return emptyMap()
         val manager = context.getSystemService(UsageStatsManager::class.java)
-        val events = manager.queryEvents(startOfToday(), now) ?: return emptyMap()
+        val events = manager.queryEvents(start, end) ?: return emptyMap()
         val list = mutableListOf<UsageEvent>()
         val event = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             list += UsageEvent(event.eventType, event.packageName.orEmpty(), event.className.orEmpty(), event.timeStamp)
         }
-        return sumForeground(list, now)
+        return sumForeground(list, end)
+    }
+
+    /**
+     * The counted apps and their time on the day before today, read again from Android now
+     * that the day is over. The last report of a day is sent a little before the phone is
+     * put down, so it can miss the last minutes.
+     */
+    fun yesterday(context: Context): DayUsage {
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.now().minusDays(1)
+        val usage = usageBetween(
+            context,
+            day.atStartOfDay(zone).toInstant().toEpochMilli(),
+            day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+        )
+        val apps = launchableApps(context)
+        val counted = apps.keys - exemptPackages(context)
+        return DayUsage(day.toString(), counted.map { AppUsage(it, apps.getValue(it), usage[it] ?: 0L) })
     }
 
     data class UsageEvent(val type: Int, val packageName: String, val className: String, val time: Long)

@@ -68,6 +68,8 @@ class GuardAccessibilityService : AccessibilityService() {
     private var usage: Map<String, Long> = emptyMap()
     private var usageReadAt = 0L
     private var lastReportAt = 0L
+    /** The date of the last report, as yyyy-MM-dd. Null until this service has reported once. */
+    private var lastReportDay: String? = null
     private var lastEventPackage: String? = null
     private var lastEventClass: String? = null
 
@@ -163,7 +165,12 @@ class GuardAccessibilityService : AccessibilityService() {
         if (familyId == null) connect()
         if (familyId == null) return
         updateDataLock()
-        if (!screenOn()) return
+        if (!screenOn()) {
+            // Nothing changes while the screen is off, except the date: after midnight, tell
+            // the parents once that the new day has started with nothing used.
+            if (lastReportDay != null && lastReportDay != UsageTracker.today()) report()
+            return
+        }
         refreshUsage(maxAgeMs = 0)
         // The PIN unlock can run out while a protected settings screen is still open.
         guardSettings()
@@ -470,6 +477,16 @@ class GuardAccessibilityService : AccessibilityService() {
         val snapshot = withContext(Dispatchers.Default) { UsageTracker.snapshot(this@GuardAccessibilityService) }
         devices?.report(family, uid, snapshot.status, snapshot.apps)
         lastReportAt = System.currentTimeMillis()
+        val today = snapshot.status.day
+        if (lastReportDay != today) {
+            // The first report of a day, or since this service started: the day before is over.
+            lastReportDay = today
+            runCatching {
+                val ended = withContext(Dispatchers.Default) { UsageTracker.yesterday(this@GuardAccessibilityService) }
+                // No time at all can also mean Android no longer has that day; keep what is stored.
+                if (ended.totalMs > 0) devices?.closeDay(family, uid, ended, today)
+            }
+        }
     }
 
     private companion object {

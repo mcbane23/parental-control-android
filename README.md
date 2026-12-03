@@ -15,6 +15,8 @@ Step 2 of the plan, the project backbone, is in place:
 Step 3 has started:
 
 - The child phone counts app usage and reports it to the family
+- Usage is kept per day for five weeks, so parents can look back at earlier days and at
+  the apps used on each of them
 - Parents set a daily limit, per-app limits and blocked apps from their phone
 - Apps can be put in groups that share one daily limit: a default group for every app, extra
   groups with their own (usually larger) limit, and "always allowed". Each group has its
