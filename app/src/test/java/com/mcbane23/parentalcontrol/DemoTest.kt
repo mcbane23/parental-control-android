@@ -90,6 +90,18 @@ class DemoTest {
     }
 
     @Test
+    fun severalAppsMoveToAGroupAtOnceAndKeepTheirOtherRules() {
+        val rules = children.first().rules
+        val group = rules.groups.first().id
+        val moved = Demo.withAppGroups(rules, mapOf("com.google.android.youtube" to group, "com.roblox.client" to group, "com.duolingo" to null))
+        assertEquals(group, moved.apps.getValue("com.google.android.youtube").group)
+        assertEquals(rules.apps.getValue("com.google.android.youtube").limitMinutes, moved.apps.getValue("com.google.android.youtube").limitMinutes)
+        assertEquals(group, moved.apps.getValue("com.roblox.client").group)
+        assertEquals(null, moved.apps.getValue("com.duolingo").group)
+        assertEquals(rules.apps.getValue("com.instagram.android"), moved.apps.getValue("com.instagram.android"))
+    }
+
+    @Test
     fun demoParentHasNotificationsOnAndCanSwitchThemOff() {
         assertTrue(Demo.push.enabled)
         assertFalse(Demo.push.copy(alerts = false, unreachable = false).enabled)

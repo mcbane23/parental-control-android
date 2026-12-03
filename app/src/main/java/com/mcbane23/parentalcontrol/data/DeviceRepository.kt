@@ -330,6 +330,19 @@ class DeviceRepository(private val db: FirebaseFirestore) {
             .await()
     }
 
+    /**
+     * Moves several apps to other groups in one write, leaving their block and own limit
+     * as they are.
+     *
+     * @param groups package name to its new [AppRule.group]
+     */
+    suspend fun setAppGroups(familyId: String, childUid: String, groups: Map<String, String?>) {
+        if (groups.isEmpty()) return
+        rulesDoc(familyId, childUid)
+            .set(mapOf("apps" to groups.mapValues { (_, group) -> mapOf("group" to group) }), SetOptions.merge())
+            .await()
+    }
+
     /** Adds a group, or changes the name and limit of the one with the same id. */
     suspend fun saveGroup(familyId: String, childUid: String, group: AppGroup) {
         val value = mapOf("name" to group.name, "limitMinutes" to group.limitMinutes)

@@ -77,6 +77,8 @@ private sealed interface Editing {
     /** [group] is null while adding a new one. */
     data class Group(val group: AppGroup?) : Editing
     data class App(val app: AppUsage) : Editing
+    /** Ticking the apps of one group; [group] as [RuleEngine.groupOf] returns it. */
+    data class GroupApps(val group: String?) : Editing
 }
 
 /**
@@ -107,6 +109,8 @@ fun ChildDetailScreen(
     onSetDailyLimit: (Int?) -> Unit,
     /** Package name, whether it is blocked, group as in [AppRule.group], and the app's own limit in minutes. */
     onSetAppRule: (String, Boolean, String?, Int?) -> Unit,
+    /** Package name to its new group, for several apps at once. */
+    onSetAppGroups: (Map<String, String?>) -> Unit,
     onSaveGroup: (AppGroup) -> Unit,
     onDeleteGroup: (String) -> Unit,
     zones: List<Zone>,
@@ -157,6 +161,7 @@ fun ChildDetailScreen(
                         query = query,
                         canManage = canManage,
                         onEditGroup = { editing = Editing.DefaultLimit },
+                        onPickApps = { editing = Editing.GroupApps(null) },
                         onEditApp = { editing = Editing.App(it) },
                     )
                 }
@@ -191,6 +196,7 @@ fun ChildDetailScreen(
                             query = query,
                             canManage = canManage,
                             onEditGroup = { editing = Editing.Group(group) },
+                            onPickApps = { editing = Editing.GroupApps(group.id) },
                             onEditApp = { editing = Editing.App(it) },
                         )
                     }
@@ -202,6 +208,7 @@ fun ChildDetailScreen(
                         query = query,
                         canManage = canManage,
                         onEditGroup = null,
+                        onPickApps = { editing = Editing.GroupApps(AppGroups.ALWAYS) },
                         onEditApp = { editing = Editing.App(it) },
                     )
                     if (query.isNotBlank() && apps.none { matches(it, query) }) {
@@ -292,10 +299,21 @@ fun ChildDetailScreen(
             onSave = { name, minutes ->
                 val id = target.group?.id ?: UUID.randomUUID().toString().take(8)
                 onSaveGroup(AppGroup(id, name, minutes))
-                editing = null
+                // A new group is empty: go straight on to choosing its apps.
+                editing = if (target.group == null && apps.isNotEmpty()) Editing.GroupApps(id) else null
             },
             onDelete = {
                 target.group?.let { onDeleteGroup(it.id) }
+                editing = null
+            },
+        )
+        is Editing.GroupApps -> GroupAppsDialog(
+            group = target.group,
+            rules = rules,
+            apps = apps,
+            onDismiss = { editing = null },
+            onSave = { changes ->
+                onSetAppGroups(changes)
                 editing = null
             },
         )
@@ -380,6 +398,7 @@ private fun LazyListScope.groupSection(
     query: String,
     canManage: Boolean,
     onEditGroup: (() -> Unit)?,
+    onPickApps: () -> Unit,
     onEditApp: (AppUsage) -> Unit,
 ) {
     val members = apps.filter { RuleEngine.groupOf(it.packageName, rules) == group }
@@ -395,12 +414,13 @@ private fun LazyListScope.groupSection(
             limitMinutes = limitMinutes,
             always = group == AppGroups.ALWAYS,
             onEdit = onEditGroup.takeIf { canManage },
+            onPickApps = onPickApps.takeIf { canManage && apps.isNotEmpty() },
         )
     }
     if (members.isEmpty()) {
         item(key = "empty:$group") {
             Text(
-                if (canManage) "No apps here yet. Tap an app to move it to this group." else "No apps in this group.",
+                if (canManage) "No apps here yet. Tap Apps to choose them." else "No apps in this group.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -424,6 +444,7 @@ private fun GroupHeader(
     limitMinutes: Int?,
     always: Boolean,
     onEdit: (() -> Unit)?,
+    onPickApps: (() -> Unit)?,
 ) {
     val count = if (appCount == 1) "1 app" else "$appCount apps"
     val time = when {
@@ -434,7 +455,7 @@ private fun GroupHeader(
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
@@ -445,6 +466,7 @@ private fun GroupHeader(
             )
             if (limitMinutes != null) UsageBar(usedMs / (limitMinutes * 60_000f), Modifier.padding(top = 2.dp))
         }
+        if (onPickApps != null) TextButton(onClick = onPickApps) { Text("Apps") }
         if (onEdit != null) {
             TextButton(onClick = onEdit) { Text(if (limitMinutes == null) "Set limit" else "Edit") }
         }

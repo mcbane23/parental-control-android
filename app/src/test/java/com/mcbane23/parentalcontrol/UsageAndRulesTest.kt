@@ -147,6 +147,26 @@ class UsageAndRulesTest {
     }
 
     @Test
+    fun pickingAppsForAGroupMovesOnlyWhatChanged() {
+        // "math" stays, "books" is unticked, "game" and the always allowed "phone" are ticked.
+        assertEquals(
+            mapOf("game" to "g1", "books" to null, "phone" to "g1"),
+            AppGroups.membershipChanges("g1", setOf("math", "game", "phone"), all, grouped),
+        )
+        assertEquals(emptyMap<String, String?>(), AppGroups.membershipChanges("g1", setOf("math", "books"), all, grouped))
+        assertEquals(
+            mapOf("game" to AppGroups.ALWAYS, "phone" to null),
+            AppGroups.membershipChanges(AppGroups.ALWAYS, setOf("game"), all, grouped),
+        )
+    }
+
+    @Test
+    fun nothingIsTakenOutOfTheDefaultGroupByUnticking() {
+        // "game", "video" and "old" are in the default group; leaving them unticked changes nothing.
+        assertEquals(mapOf("math" to null), AppGroups.membershipChanges(null, setOf("math"), all, grouped))
+    }
+
+    @Test
     fun groupsAreListedFromTheSmallestLimit() {
         val groups = listOf(AppGroup("a", "Zebra", 120), AppGroup("b", "apple", 120), AppGroup("c", "Short", 30))
         assertEquals(listOf("c", "b", "a"), AppGroups.sorted(groups).map { it.id })

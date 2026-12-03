@@ -57,6 +57,30 @@ object AppGroups {
     const val MAX_GROUPS = 8
     const val MAX_NAME_LENGTH = 24
 
+    /**
+     * What has to change so that exactly the [selected] apps are in [group]: apps picked from
+     * elsewhere move in, and apps of the group that are no longer picked go back to the
+     * default group. Nothing can be taken out of the default group this way, because there
+     * is no group to send it to.
+     *
+     * @param group as [RuleEngine.groupOf] returns it
+     * @return package name to its new [AppRule.group], only for the apps that change
+     */
+    fun membershipChanges(
+        group: String?,
+        selected: Set<String>,
+        packages: Collection<String>,
+        rules: ChildRules,
+    ): Map<String, String?> {
+        val changes = LinkedHashMap<String, String?>()
+        for (pkg in packages) {
+            val current = RuleEngine.groupOf(pkg, rules)
+            if (pkg in selected && current != group) changes[pkg] = group
+            if (pkg !in selected && current == group && group != null) changes[pkg] = null
+        }
+        return changes
+    }
+
     /** Smallest limit first, so the list reads from the strictest group to the most generous. */
     fun sorted(groups: Collection<AppGroup>): List<AppGroup> =
         groups.sortedWith(compareBy<AppGroup> { it.limitMinutes }.thenBy { it.name.lowercase() }.thenBy { it.id })
