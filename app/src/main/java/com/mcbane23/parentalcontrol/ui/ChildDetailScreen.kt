@@ -58,6 +58,7 @@ import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.DeviceCheck
 import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.DeviceStatus
@@ -90,6 +91,12 @@ fun ChildDetailScreen(
     canManage: Boolean,
     status: DeviceStatus?,
     apps: List<AppUsage>,
+    /** False when the phone's last report is from an earlier day, so today's times are all zero. */
+    reportedToday: Boolean,
+    /** Usage per day, oldest first. */
+    history: List<DayUsage>,
+    /** Today's date as yyyy-MM-dd. */
+    today: String,
     rules: ChildRules,
     location: ChildLocation?,
     busy: Boolean,
@@ -127,7 +134,8 @@ fun ChildDetailScreen(
             when (tab) {
                 ChildTab.OVERVIEW -> {
                     item { StatusCard(status) }
-                    item { TodayCard(status, rules, apps, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                    item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                    item { HistoryCard(history, today) }
                 }
                 ChildTab.APPS -> {
                     if (apps.isEmpty()) {
@@ -517,7 +525,13 @@ private fun StatusCard(status: DeviceStatus?) {
 
 /** Today's time in all apps, and how far each group is into its shared limit. */
 @Composable
-private fun TodayCard(status: DeviceStatus?, rules: ChildRules, apps: List<AppUsage>, onOpenApps: () -> Unit) {
+private fun TodayCard(
+    status: DeviceStatus?,
+    rules: ChildRules,
+    apps: List<AppUsage>,
+    reportedToday: Boolean,
+    onOpenApps: () -> Unit,
+) {
     val packages = apps.map { it.packageName }
     val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, packages)
     AppCard {
@@ -528,7 +542,7 @@ private fun TodayCard(status: DeviceStatus?, rules: ChildRules, apps: List<AppUs
             Column {
                 Text(formatDuration(status?.usedTodayMs ?: 0L), style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "in all apps together",
+                    if (reportedToday) "in all apps together" else "The phone has not reported yet today.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -1,5 +1,7 @@
 package com.mcbane23.parentalcontrol.data
 
+import java.time.LocalDate
+
 /** Everything the demo shows about one made-up child phone. */
 data class DemoChild(
     val member: Member,
@@ -10,6 +12,8 @@ data class DemoChild(
     /** Newest first, like the alerts a real child phone reports. */
     val alerts: List<Alert>,
     val zones: List<Zone> = emptyList(),
+    /** Usage per day, oldest first and ending with today. */
+    val history: List<DayUsage> = emptyList(),
 )
 
 /**
@@ -62,6 +66,7 @@ object Demo {
                 mobileData = true,
             ),
             apps = miaApps,
+            history = history(day, miaApps),
             rules = ChildRules(
                 dailyLimitMinutes = 180,
                 groups = listOf(AppGroup("demo-learning", "Learning", limitMinutes = 240)),
@@ -119,6 +124,7 @@ object Demo {
                 mobileData = false,
             ),
             apps = leoApps,
+            history = history(day, leoApps),
             rules = ChildRules(),
             location = ChildLocation(
                 latitude = 51.5010,
@@ -134,6 +140,23 @@ object Demo {
             ),
         )
         return listOf(mia, leo)
+    }
+
+    /**
+     * The days before [day] made up from today's [apps], each app a little more or less
+     * every day, followed by today itself.
+     */
+    private fun history(day: String, apps: List<AppUsage>): List<DayUsage> {
+        val today = LocalDate.parse(day)
+        val earlier = (UsageHistory.KEEP_DAYS - 1 downTo 1).map { back ->
+            val used = apps.mapIndexed { index, app ->
+                // Between 40% and 150% of today's time, in whole minutes.
+                val percent = 40 + (back * 37 + index * 53) % 111
+                app.copy(usedTodayMs = app.usedTodayMs * percent / 100 / MINUTE * MINUTE)
+            }
+            DayUsage(today.minusDays(back.toLong()).toString(), UsageHistory.used(used))
+        }
+        return earlier + DayUsage(day, UsageHistory.used(apps))
     }
 
     /** What the home screen shows about the demo children, by uid. */

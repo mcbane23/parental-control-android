@@ -19,6 +19,8 @@ import kotlinx.coroutines.tasks.await
  *                              locationAccess, deviceAdmin, mobileData
  *  - reports/alerts         -> events: [ { type, at, zone? } ], the latest alerts, oldest first
  *  - reports/usage          -> day, apps: { package: { label, ms } }
+ *  - reports/history        -> days: { yyyy-MM-dd: { apps: { package: { label, ms } } } }, the
+ *                              used apps of each of the last [UsageHistory.KEEP_DAYS] days
  *  - reports/location       -> lat, lng, accuracy, time, battery
  *  - settings/locate        -> at (a parent asking for a fresh position)
  *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
@@ -35,6 +37,9 @@ class DeviceRepository(private val db: FirebaseFirestore) {
 
     private fun usageDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("reports").document("usage")
+
+    private fun historyDoc(familyId: String, childUid: String) =
+        device(familyId, childUid).collection("reports").document("history")
 
     private fun locationDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("reports").document("location")
@@ -80,7 +85,54 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 },
             ),
         )
+        // The same numbers under their date, so they are still there after midnight. Merged,
+        // so the other days stay as they are.
+        batch.set(historyDoc(familyId, childUid), historyFields(DayUsage(status.day, apps)), SetOptions.merge())
         batch.commit()
+    }
+
+    private fun historyFields(day: DayUsage, expired: Collection<String> = emptyList()): Map<String, Any> {
+        val days = HashMap<String, Any>()
+        expired.forEach { days[it] = FieldValue.delete() }
+        days[day.day] = mapOf(
+            "apps" to UsageHistory.used(day.apps).associate {
+                it.packageName to mapOf("label" to it.label, "ms" to it.usedTodayMs)
+            },
+        )
+        return mapOf("days" to days)
+    }
+
+    /**
+     * Called on the child phone when a new day has started: stores the final numbers of the
+     * day that ended, and drops the days that are too old to keep.
+     */
+    suspend fun closeDay(familyId: String, childUid: String, ended: DayUsage, today: String) {
+        val doc = historyDoc(familyId, childUid)
+        val stored = (runCatching { doc.get().await() }.getOrNull()?.get("days") as? Map<*, *>)
+            ?.keys.orEmpty().map { it.toString() }
+        doc.set(historyFields(ended, UsageHistory.expired(stored, today) - ended.day), SetOptions.merge())
+    }
+
+    /** The days a child phone has stored, oldest first. */
+    fun history(familyId: String, childUid: String): Flow<List<DayUsage>> =
+        historyDoc(familyId, childUid).snapshots { doc ->
+            val days = doc.get("days") as? Map<*, *> ?: emptyMap<Any, Any>()
+            days.mapNotNull { (day, value) ->
+                val fields = value as? Map<*, *> ?: return@mapNotNull null
+                DayUsage(day.toString(), UsageHistory.used(parseApps(fields["apps"])))
+            }.sortedBy { it.day }
+        }
+
+    private fun parseApps(value: Any?): List<AppUsage> {
+        val apps = value as? Map<*, *> ?: return emptyList()
+        return apps.mapNotNull { (pkg, app) ->
+            val fields = app as? Map<*, *> ?: return@mapNotNull null
+            AppUsage(
+                packageName = pkg.toString(),
+                label = fields["label"]?.toString() ?: pkg.toString(),
+                usedTodayMs = (fields["ms"] as? Number)?.toLong() ?: 0L,
+            )
+        }
     }
 
     fun status(familyId: String, childUid: String): Flow<DeviceStatus?> =
@@ -108,17 +160,14 @@ class DeviceRepository(private val db: FirebaseFirestore) {
     suspend fun lastSeenFromServer(familyId: String, childUid: String): Long =
         device(familyId, childUid).get(Source.SERVER).await().getTimestamp("lastSeen")?.toDate()?.time ?: 0L
 
-    fun apps(familyId: String, childUid: String): Flow<List<AppUsage>> =
+    /** The app list the child phone last reported, most used first. */
+    fun usage(familyId: String, childUid: String): Flow<UsageReport> =
         usageDoc(familyId, childUid).snapshots { doc ->
-            val apps = doc.get("apps") as? Map<*, *> ?: emptyMap<Any, Any>()
-            apps.mapNotNull { (pkg, value) ->
-                val fields = value as? Map<*, *> ?: return@mapNotNull null
-                AppUsage(
-                    packageName = pkg.toString(),
-                    label = fields["label"]?.toString() ?: pkg.toString(),
-                    usedTodayMs = (fields["ms"] as? Number)?.toLong() ?: 0L,
-                )
-            }.sortedWith(compareByDescending<AppUsage> { it.usedTodayMs }.thenBy { it.label.lowercase() })
+            UsageReport(
+                day = doc.getString("day").orEmpty(),
+                apps = parseApps(doc.get("apps"))
+                    .sortedWith(compareByDescending<AppUsage> { it.usedTodayMs }.thenBy { it.label.lowercase() }),
+            )
         }
 
     fun rules(familyId: String, childUid: String): Flow<ChildRules> =

@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mcbane23.parentalcontrol.AppViewModel
 import com.mcbane23.parentalcontrol.Screen
 import com.mcbane23.parentalcontrol.data.Role
+import com.mcbane23.parentalcontrol.data.UsageHistory
 
 @Composable
 fun AppRoot(viewModel: AppViewModel, activity: Activity) {
@@ -59,6 +60,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
         val navyHeader = state.screen is Screen.ParentHome || state.screen is Screen.ParentSettings || state.screen is Screen.ChildDetail || state.screen is Screen.ChildZones ||
             state.screen is Screen.ChildHome
         val dark = isSystemInDarkTheme()
+        val today = rememberToday()
         val view = LocalView.current
         SideEffect {
             WindowCompat.getInsetsController(activity.window, view).isAppearanceLightStatusBars = !dark && !navyHeader
@@ -111,7 +113,9 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                                 family = screen.family,
                                 myUid = screen.myUid,
                                 members = state.members,
-                                summaries = state.summaries,
+                                summaries = state.summaries.mapValues { (_, summary) ->
+                                    summary.copy(status = summary.status?.let { UsageHistory.statusOn(it, today) })
+                                },
                                 busy = state.busy,
                                 demo = state.demo,
                                 onDemo = viewModel::startDemo,
@@ -147,8 +151,12 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSelectTab = viewModel::selectChildTab,
                         canManage = screen.family.ownerUid == screen.myUid ||
                             state.members.firstOrNull { it.uid == screen.myUid }?.fullControl == true,
-                        status = state.childStatus,
-                        apps = state.childApps,
+                        // A report from an earlier day says nothing about today's time.
+                        status = state.childStatus?.let { UsageHistory.statusOn(it, today) },
+                        apps = UsageHistory.appsOn(state.childUsage, today),
+                        reportedToday = state.childStatus?.let { UsageHistory.isCurrent(it.day, today) } != false,
+                        history = state.childHistory,
+                        today = today,
                         rules = state.childRules,
                         location = state.childLocation,
                         busy = state.busy,
