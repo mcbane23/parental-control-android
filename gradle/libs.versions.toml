@@ -12,6 +12,8 @@ googleid = "1.1.1"
 coroutines = "1.9.0"
 playServicesLocation = "21.3.0"
 osmdroid = "6.1.20"
+codeScanner = "16.1.0"
+zxing = "3.5.3"
 junit = "4.13.2"
 
 [libraries]
@@ -36,6 +38,8 @@ firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
+play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

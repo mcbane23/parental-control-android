@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,7 +110,7 @@ fun ParentHomeScreen(
                         icon = Icons.Filled.Face,
                         title = "No child phones are paired yet",
                         body = if (canManage) {
-                            "Tap \"Add child's phone\" to get a pairing code for it."
+                            "Tap \"Add child's phone\", then scan the code the app shows on that phone."
                         } else {
                             "A parent with full control can add one."
                         },
@@ -380,19 +382,23 @@ fun ParentSettingsScreen(
 }
 
 /**
- * The code that pairs a child's phone or invites another parent, on a screen of its own.
- * A QR code for the same pairing belongs above the typed code here.
+ * Where a parent adds a child's phone: they name the child, then scan the QR code that the
+ * app shows on that phone, or type the code under it.
  */
 @Composable
-fun PairingCodeScreen(
-    pairingCode: PairingCode,
-    demo: Boolean,
+fun AddChildScreen(
+    busy: Boolean,
+    onPair: (code: String, childName: String) -> Unit,
+    /** Shows a short message, for what the scanner has to say. */
+    onMessage: (String) -> Unit,
     onDone: () -> Unit,
 ) {
     BackHandler(onBack = onDone)
-    val forChild = pairingCode.role == Role.CHILD
+    val context = LocalContext.current
+    var childName by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        AppHeader(title = if (forChild) "Add child's phone" else "Invite a parent", onBack = onDone)
+        AppHeader(title = "Add child's phone", onBack = onDone)
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
@@ -403,11 +409,80 @@ fun PairingCodeScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    if (forChild) {
-                        "Open the app on your child's phone, choose \"This is my child's phone\" and type this code."
-                    } else {
-                        "The other parent signs in with Google, then types this code under \"Join one with an invite code\"."
+                    "Open the app on your child's phone and choose \"This is my child's phone\". " +
+                        "It shows a QR code with a code under it.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                OutlinedTextField(
+                    value = childName,
+                    onValueChange = { childName = it },
+                    label = { Text("Child's name") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        scanPairingCode(
+                            context,
+                            onCode = { scanned ->
+                                code = scanned
+                                if (childName.isNotBlank()) {
+                                    onPair(scanned, childName)
+                                } else {
+                                    onMessage("Code scanned. Type the child's name, then tap Pair.")
+                                }
+                            },
+                            onError = onMessage,
+                        )
                     },
+                    enabled = !busy,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Scan the QR code") }
+                AppCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Or type the code", style = MaterialTheme.typography.titleMedium)
+                        CodeField(code = code, onChange = { code = it })
+                        OutlinedButton(
+                            onClick = { onPair(code, childName) },
+                            enabled = !busy && PairingCodes.isWellFormed(code) && childName.isNotBlank(),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Pair") }
+                    }
+                }
+                Text(
+                    "A code works once. The child's phone moves on by itself when it is paired.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The code that invites another parent to the family, on a screen of its own. */
+@Composable
+fun PairingCodeScreen(
+    pairingCode: PairingCode,
+    demo: Boolean,
+    onDone: () -> Unit,
+) {
+    BackHandler(onBack = onDone)
+    Column(Modifier.fillMaxSize()) {
+        AppHeader(title = "Invite a parent", onBack = onDone)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    "The other parent signs in with Google, then types this code under \"Join one with an invite code\".",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Surface(
@@ -425,7 +500,7 @@ fun PairingCodeScreen(
                 }
                 Text(
                     if (demo) {
-                        "This is a sample code from the demo. It does not pair a phone."
+                        "This is a sample code from the demo. It does not invite anyone."
                     } else {
                         "The code works once and expires in ${PairingCodes.VALID_MINUTES} minutes."
                     },
