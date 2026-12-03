@@ -44,12 +44,22 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid
         && existsAfter(memberPath(request.resource.data.familyId, uid))
         && getAfter(memberPath(request.resource.data.familyId, uid)).data.role == request.resource.data.role;
+      // Deleting an account: a parent removes their own entry, and the main parent removes
+      // those of everyone in the family while deleting it. A child phone cannot remove its
+      // own, which is how it would otherwise slip out of the family.
+      allow delete: if signedIn() && (
+        resource == null
+        || (request.auth.uid == uid && isGoogleUser())
+        || isOwner(resource.data.familyId)
+      );
     }
 
     match /families/{fid} {
       allow get: if isMember(fid);
       allow create: if isGoogleUser() && request.resource.data.ownerUid == request.auth.uid;
       allow update: if isOwner(fid) && request.resource.data.ownerUid == resource.data.ownerUid;
+      // The main parent deleting their account takes the family with it.
+      allow delete: if isOwner(fid);
 
       match /members/{uid} {
         allow read: if isMember(fid);
@@ -78,7 +88,11 @@ service cloud.firestore {
         // Only the main parent can grant or remove full control, and never on themselves.
         allow update: if isOwner(fid) && uid != request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullControl', 'name']);
-        allow delete: if isOwner(fid) && uid != request.auth.uid;
+        // The main parent removes anyone, themselves only together with the family. Another
+        // parent can leave by deleting their account. A child phone cannot remove itself.
+        allow delete: if (isOwner(fid) && (uid != request.auth.uid || !existsAfter(familyPath(fid))))
+          || (signedIn() && request.auth.uid == uid && resource != null
+            && resource.data.role == 'parent' && resource.data.owner == false);
       }
 
       // Where push notifications for a parent go: one document per phone, named after its
@@ -86,12 +100,16 @@ service cloud.firestore {
       // Functions that send the notifications read them with admin rights.
       match /pushTokens/{token} {
         allow get: if signedIn() && resource.data.uid == request.auth.uid;
+        // For deleting an account: a parent finds the entries of all their phones, and the
+        // main parent those of the whole family.
+        allow list: if signedIn() && (resource.data.uid == request.auth.uid || isOwner(fid));
         allow create, update: if isParent(fid)
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['uid', 'alerts', 'unreachable', 'updatedAt'])
           && request.resource.data.alerts is bool
           && request.resource.data.unreachable is bool;
-        allow delete: if signedIn() && (resource == null || resource.data.uid == request.auth.uid);
+        allow delete: if signedIn()
+          && (resource == null || resource.data.uid == request.auth.uid || isOwner(fid));
       }
 
       // One document per child phone, plus what it reports and the rules parents set for it.
@@ -100,10 +118,13 @@ service cloud.firestore {
         // Only the child phone itself writes its status and usage report. (The Cloud
         // Function for unreachable phones adds a mark with admin rights.)
         allow write: if isMember(fid) && request.auth.uid == uid;
+        // The main parent deleting the family removes what its child phones reported.
+        allow delete: if isOwner(fid);
 
         match /reports/{report} {
           allow read: if isMember(fid);
           allow write: if isMember(fid) && request.auth.uid == uid;
+          allow delete: if isOwner(fid);
         }
 
         // Limits and blocked apps. Only parents with full control can change them.
@@ -117,12 +138,16 @@ service cloud.firestore {
     // Short-lived codes. Anyone signed in can look one up by its exact value, nobody can list them.
     match /pairingCodes/{code} {
       allow get: if signedIn();
+      // For deleting an account: a parent finds the codes they made that were never used.
+      allow list: if signedIn()
+        && (resource.data.createdBy == request.auth.uid || isOwner(resource.data.familyId));
       allow create: if isManager(request.resource.data.familyId)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.role in ['parent', 'child']
         && request.resource.data.expiresAt is timestamp
         && request.resource.data.expiresAt <= request.time + duration.value(20, 'm');
-      allow delete: if isMember(resource.data.familyId);
+      allow delete: if signedIn() && (resource == null || isMember(resource.data.familyId)
+        || resource.data.createdBy == request.auth.uid);
     }
   }
 }

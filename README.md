@@ -53,6 +53,14 @@ Step 3 has started:
   them through Firebase Cloud Messaging, is complete but parked, because it needs the
   Firebase Blaze plan. See [docs/push-notifications.md](docs/push-notifications.md).
 
+- Deleting an account: "Delete account and data" at the bottom of Settings, after choosing
+  the Google account once more. The main parent's family is deleted with it, for everyone:
+  what the child phones reported, the rules, zones and PIN, the members and the notification
+  entries. Another parent only leaves the family. A child phone whose family is gone lets go
+  by itself: no limits, no uninstall protection, no location sharing. The same can be asked
+  for by email on the page in `docs/delete-account/`, which GitHub Pages serves for the Google
+  Play listing. Needs the current `firestore.rules` published.
+
 ### Demo
 
 "Try the parent demo" on the first screen opens the parent dashboard with a made-up family:

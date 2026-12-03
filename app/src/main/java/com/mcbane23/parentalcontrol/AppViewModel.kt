@@ -4,6 +4,8 @@ import android.app.Activity
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.mcbane23.parentalcontrol.data.Alert
 import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppRule
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,6 +112,7 @@ class AppViewModel(
     private var membersJob: Job? = null
     private var childJob: Job? = null
     private var summariesJob: Job? = null
+    private var removalJob: Job? = null
     private var summaryUids: Set<String> = emptySet()
 
     /** The made-up children while the demo runs, including the changes made to them so far. */
@@ -179,6 +183,58 @@ class AppViewModel(
             requireRepo().signOut()
             _state.value = UiState(screen = Screen.Welcome)
         }
+    }
+
+    /**
+     * Deletes the signed-in parent's account. The main parent's family goes with it, for
+     * everyone; another parent only leaves the family. Asks for the Google account again
+     * first: Firebase insists on a fresh sign-in, and a phone left unlocked on this screen
+     * should not be enough to delete a family.
+     */
+    fun deleteAccount(activity: Activity) = launchAction {
+        if (_state.value.demo) return@launchAction
+        val repo = requireRepo()
+        val parent = parentOnScreen()
+        if (parent == null && _state.value.screen != Screen.ParentSetup) return@launchAction
+
+        val credential = try {
+            GoogleSignIn.requestCredential(activity)
+        } catch (e: GetCredentialCancellationException) {
+            return@launchAction
+        }
+        try {
+            repo.confirmSignIn(credential)
+        } catch (e: FirebaseAuthException) {
+            error("Choose the Google account you are signed in with in this app.")
+        }
+
+        if (parent != null) {
+            val (family, myUid) = parent
+            stopWatchingMembers()
+            stopWatchingChild()
+            try {
+                if (family.ownerUid == myUid) repo.deleteFamily(family.id) else repo.leaveFamily(family.id)
+            } catch (e: Exception) {
+                watchMembers(family.id)
+                if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    error("Nothing was deleted: the app's Firestore rules are older than this version. See docs/firebase-setup.md.")
+                }
+                throw e
+            }
+            // Its entry on the server is already gone; this stops the watch on this phone.
+            runCatching { withTimeoutOrNull(SIGN_OUT_WAIT_MS) { push?.forget() } }
+        }
+
+        val signInDeleted = runCatching { repo.deleteSignIn() }.isSuccess
+        repo.signOut()
+        _state.value = UiState(
+            screen = Screen.Welcome,
+            error = if (signInDeleted) {
+                "Your account and its data were deleted."
+            } else {
+                "Your data was deleted, but not the sign-in itself. Sign in and delete the account once more."
+            },
+        )
     }
 
     /** Switches this phone's push notifications. The screen asks Android for permission first. */
@@ -399,6 +455,7 @@ class AppViewModel(
             Role.CHILD -> {
                 _state.update { it.copy(screen = Screen.ChildHome(family, profile.uid)) }
                 watchChild(family.id, profile.uid, withReports = false)
+                watchRemoval(profile.uid)
             }
         }
     }
@@ -495,7 +552,27 @@ class AppViewModel(
         }
     }
 
+    /**
+     * On a child phone: goes back to the first screen once the family has been deleted. The
+     * accessibility service lifts the limits and the protection, see its release().
+     */
+    private fun watchRemoval(uid: String) {
+        removalJob?.cancel()
+        removalJob = viewModelScope.launch {
+            val repo = requireRepo()
+            runCatching { repo.removedFromFamily(uid).first() }.onFailure { return@launch }
+            stopWatchingChild()
+            runCatching { repo.dropChildSignIn() }
+            _state.value = UiState(
+                screen = Screen.Welcome,
+                error = "This phone's family was deleted, so it is no longer supervised.",
+            )
+        }
+    }
+
     private fun stopWatchingChild() {
+        removalJob?.cancel()
+        removalJob = null
         childJob?.cancel()
         childJob = null
         _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList()) }

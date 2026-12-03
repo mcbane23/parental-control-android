@@ -1,6 +1,7 @@
 package com.mcbane23.parentalcontrol.child
 
 import android.accessibilityservice.AccessibilityService
+import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.ConnectivityManager
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +58,9 @@ class GuardAccessibilityService : AccessibilityService() {
     private var familyId: String? = null
     private var childUid: String? = null
     private var devices: DeviceRepository? = null
+
+    /** What listens to the family while this phone belongs to one. */
+    private var familyJob: Job? = null
 
     private var rules = ChildRules()
     private var rulesLoaded = false
@@ -194,25 +199,75 @@ class GuardAccessibilityService : AccessibilityService() {
         familyId = profile.familyId
         Alerts.remember(this, profile.familyId, profile.uid)
         refreshApps()
-        scope.launch {
-            // A listener that fails is closed for good, and the rules would silently stay as
-            // they were at that moment. Keep the last known rules and listen again.
-            while (isActive) {
-                runCatching {
-                    repo.rules(profile.familyId, profile.uid).collect {
-                        rules = it
-                        rulesLoaded = true
-                        rulesAt = System.currentTimeMillis()
-                        GuardState.pinSalt = it.pinSalt
-                        GuardState.pinHash = it.pinHash
-                        GuardState.pinLength = it.pinLength
-                        runCatching { updateDataLock() }
-                        runCatching { checkFront() }
+        familyJob?.cancel()
+        familyJob = scope.launch {
+            launch {
+                // A listener that fails is closed for good, and the rules would silently stay as
+                // they were at that moment. Keep the last known rules and listen again.
+                while (isActive) {
+                    runCatching {
+                        repo.rules(profile.familyId, profile.uid).collect {
+                            rules = it
+                            rulesLoaded = true
+                            rulesAt = System.currentTimeMillis()
+                            GuardState.pinSalt = it.pinSalt
+                            GuardState.pinHash = it.pinHash
+                            GuardState.pinLength = it.pinLength
+                            runCatching { updateDataLock() }
+                            runCatching { checkFront() }
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }
+                    delay(RULES_RETRY_MS)
+                }
+            }
+            launch {
+                // The family was deleted: the server says so, or the app's own screen noticed
+                // first and has already signed this phone out.
+                val families = FamilyRepository(auth, db)
+                var removed = false
+                while (isActive && !removed) {
+                    removed = auth.currentUser == null || runCatching {
+                        families.removedFromFamily(profile.uid).first()
+                        true
+                    }.getOrElse {
+                        if (it is CancellationException) throw it
+                        false
                     }
-                }.onFailure { if (it is CancellationException) throw it }
-                delay(RULES_RETRY_MS)
+                    if (!removed) delay(RULES_RETRY_MS)
+                }
+                // Not from inside familyJob, which release() cancels.
+                scope.launch { release(families) }
             }
         }
+    }
+
+    /**
+     * The family this phone belonged to no longer exists, so nobody can change its rules or
+     * type its PIN any more. Lets the phone go: no limits, no locked settings, no uninstall
+     * protection, no location sharing, and no sign-in left behind.
+     */
+    private suspend fun release(families: FamilyRepository) {
+        familyJob?.cancel()
+        familyJob = null
+        familyId = null
+        childUid = null
+        devices = null
+        rules = ChildRules()
+        rulesLoaded = false
+        rulesAt = 0L
+        dataLocked = false
+        GuardState.pinSalt = null
+        GuardState.pinHash = null
+        GuardState.pinLength = null
+        overlay.hide()
+        pinOverlay.hide()
+        // Before the protection goes, or switching it off would be recorded as an alert.
+        Alerts.forget(this)
+        runCatching {
+            getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(this))
+        }
+        runCatching { stopService(Intent(this, LocationService::class.java)) }
+        families.dropChildSignIn()
     }
 
     private suspend fun refreshApps() = withContext(Dispatchers.Default) {

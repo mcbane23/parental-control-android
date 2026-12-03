@@ -264,9 +264,26 @@ fun ParentSettingsScreen(
     onInviteParent: () -> Unit,
     onSetFullControl: (Member, Boolean) -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteAccountDialog(
+            text = DeleteAccount.text(
+                familyName = family.name,
+                owner = family.ownerUid == myUid,
+                children = members.count { it.role == Role.CHILD },
+                otherParents = members.count { it.role == Role.PARENT && it.uid != myUid },
+            ),
+            onConfirm = {
+                confirmDelete = false
+                onDeleteAccount()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
     val me = members.firstOrNull { it.uid == myUid }
     val iAmOwner = family.ownerUid == myUid
     val canManage = iAmOwner || me?.fullControl == true
@@ -347,6 +364,14 @@ fun ParentSettingsScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(if (demo) "Exit demo" else "Sign out")
                         }
+                    }
+                }
+            }
+            // The demo has no account behind it.
+            if (!demo) {
+                item {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        DeleteAccountButton(enabled = !busy, onClick = { confirmDelete = true })
                     }
                 }
             }

@@ -26,6 +26,11 @@ object Alerts {
         prefs(context).edit().putString(KEY_FAMILY, familyId).putString(KEY_CHILD, childUid).apply()
     }
 
+    /** Called when the phone no longer belongs to a family: nothing is reported any more. */
+    fun forget(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
+
     /**
      * @param zone for the zone alerts: the name of the zone
      * @param minGapMs skip the alert when the same kind was already recorded this recently
