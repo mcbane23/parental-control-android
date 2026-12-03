@@ -66,7 +66,10 @@ object AlertWatch {
     /** A phone that reconnects after a long time does not flood the parent. */
     const val MAX_AT_ONCE = 5
 
-    /** Child phones report every 2 minutes while they are awake and online. */
+    /**
+     * Child phones report every 2 minutes while in use and every 15 minutes while they lie
+     * idle. An hour leaves room for Android delaying the idle reports of a sleeping phone.
+     */
     const val SILENT_MS = 60 * 60_000L
 
     /**

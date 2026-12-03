@@ -159,6 +159,8 @@ class LocationService : Service() {
             }
             if (familyId == null) delay(RETRY_MS)
         }
+        Alerts.remember(this, familyId!!, childUid!!)
+        Heartbeat.schedule(this)
         val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, INTERVAL_MS)
             .setMinUpdateIntervalMillis(MIN_INTERVAL_MS)
             .build()
@@ -396,6 +398,8 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 LocationService.start(context)
+                // Alarms do not survive a reboot. On a phone that is not a child's it stops by itself.
+                Heartbeat.schedule(context)
                 AlertWatchService.sync(context)
             }
         }
