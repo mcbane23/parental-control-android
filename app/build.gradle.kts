@@ -15,8 +15,8 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.15.0"
+        versionCode = 23
+        versionName = "0.16.0"
     }
 
     // Debug builds, local or on GitHub, are signed with the debug key kept in the repository.
@@ -87,6 +87,11 @@ dependencies {
 
     implementation(libs.play.services.location)
     implementation(libs.osmdroid)
+
+    // Pairing: the child phone draws a QR code (ZXing), the parent's phone reads it with
+    // Google's own scanner screen, which needs no camera permission in this app.
+    implementation(libs.play.services.code.scanner)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
 }
