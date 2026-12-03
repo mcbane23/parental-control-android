@@ -10,7 +10,8 @@ Step 2 of the plan, the project backbone, is in place:
 - Kotlin, Jetpack Compose and Material 3
 - Firebase sign-in (Google for parents, anonymous for child phones)
 - Families, with a main parent who can give other parents full control
-- Pairing a child phone or a second parent with a one-time code
+- Pairing a child phone by scanning the QR code it shows (or typing the code under it), and
+  inviting a second parent with a one-time code
 
 Step 3 has started:
 

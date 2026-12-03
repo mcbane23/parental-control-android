@@ -31,8 +31,11 @@ import com.mcbane23.parentalcontrol.data.UsageReport
 import com.mcbane23.parentalcontrol.data.UserProfile
 import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,7 +87,14 @@ data class UiState(
     /** Showing the made-up family from [Demo]. Nothing is read from or written to Firebase. */
     val demo: Boolean = false,
     val members: List<Member> = emptyList(),
+    /** On a parent's phone: the code that invites another parent, while it is shown. */
     val pairingCode: PairingCode? = null,
+    /** On a parent's phone: the screen for scanning or typing a child phone's code is open. */
+    val addingChild: Boolean = false,
+    /** On a phone waiting to be paired as a child's: the code it shows, once it has one. */
+    val childCode: PairingCode? = null,
+    /** Getting that code failed, and the screen offers to try again. */
+    val childCodeFailed: Boolean = false,
     /** On a parent's phone: what each child phone last reported, by the child's uid. */
     val summaries: Map<String, ChildSummary> = emptyMap(),
     /** On a parent's phone: the push notifications chosen for this phone. */
@@ -113,6 +123,7 @@ class AppViewModel(
     private var childJob: Job? = null
     private var summariesJob: Job? = null
     private var removalJob: Job? = null
+    private var pairingJob: Job? = null
     private var summaryUids: Set<String> = emptySet()
 
     /** The made-up children while the demo runs, including the changes made to them so far. */
@@ -138,8 +149,64 @@ class AppViewModel(
         routeForCurrentUser()
     }
 
+    /**
+     * On a child's phone: shows a code for a parent to scan or type, replaces it with a new
+     * one before it expires, and moves on to the child screens as soon as a parent has
+     * added this phone to their family.
+     */
     fun startChildPairing() {
-        _state.update { it.copy(screen = Screen.ChildPairing, error = null) }
+        pairingJob?.cancel()
+        _state.update { it.copy(screen = Screen.ChildPairing, error = null, childCode = null, childCodeFailed = false) }
+        pairingJob = viewModelScope.launch {
+            try {
+                val repo = requireRepo()
+                repo.signInChildDevice()
+                val uid = checkNotNull(repo.currentUid) { "Not signed in" }
+                coroutineScope {
+                    val codes = launch {
+                        while (true) {
+                            val code = repo.createPairingRequest()
+                            _state.update { it.copy(childCode = code) }
+                            // A minute early, so the code on screen never is one that just ran out.
+                            delay((PairingCodes.VALID_MINUTES - 1) * 60_000)
+                        }
+                    }
+                    repo.joinedFamily(uid).first()
+                    codes.cancel()
+                }
+                val profile = checkNotNull(repo.loadProfile()) { "This phone was paired, but its family could not be loaded." }
+                _state.update { it.copy(childCode = null) }
+                showHome(profile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "This phone could not get a pairing code: the app's Firestore rules are older than this version. See docs/firebase-setup.md."
+                } else {
+                    e.message ?: "Something went wrong."
+                }
+                _state.update { it.copy(childCode = null, childCodeFailed = true, error = message) }
+            }
+        }
+    }
+
+    /** Back from the pairing screen: the code is taken back and the phone forgets its sign-in. */
+    fun cancelChildPairing() {
+        pairingJob?.cancel()
+        pairingJob = null
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            val repo = requireRepo()
+            runCatching { withTimeoutOrNull(SIGN_OUT_WAIT_MS) { repo.deletePairingRequests() } }
+            runCatching { withTimeoutOrNull(SIGN_OUT_WAIT_MS) { repo.dropChildSignIn() } }
+            repo.signOut()
+            _state.value = UiState(screen = Screen.Welcome)
+        }
+    }
+
+    /** For things the screens find out themselves, such as a QR code that is not ours. */
+    fun showMessage(message: String) {
+        _state.update { it.copy(error = message) }
     }
 
     /**
@@ -255,7 +322,7 @@ class AppViewModel(
 
     fun closeSettings() {
         val settings = _state.value.screen as? Screen.ParentSettings ?: return
-        _state.update { it.copy(screen = Screen.ParentHome(settings.family, settings.myUid), pairingCode = null) }
+        _state.update { it.copy(screen = Screen.ParentHome(settings.family, settings.myUid), pairingCode = null, addingChild = false) }
     }
 
     fun selectChildTab(tab: ChildTab) {
@@ -386,17 +453,33 @@ class AppViewModel(
         showHome(profile)
     }
 
-    fun pairChildDevice(code: String, childName: String) = launchAction {
-        val repo = requireRepo()
-        repo.signInChildDevice()
-        val profile = repo.joinWithCode(code, childName.trim(), Role.CHILD)
-        showHome(profile)
+    /** Opens the screen where a parent scans or types the code a child's phone shows. */
+    fun startAddChild() {
+        if (parentOnScreen() == null) return
+        _state.update { it.copy(addingChild = true) }
     }
 
+    fun closeAddChild() {
+        _state.update { it.copy(addingChild = false) }
+    }
+
+    /** Adds the child phone that is showing [code] to the family, under [childName]. */
+    fun addChildPhone(code: String, childName: String) = launchAction {
+        val (family, _) = parentOnScreen() ?: return@launchAction
+        val name = childName.trim()
+        if (_state.value.demo) {
+            _state.update { it.copy(addingChild = false, error = "This is the demo, so no phone was paired.") }
+            return@launchAction
+        }
+        requireRepo().pairChildDevice(family.id, code, name)
+        _state.update { it.copy(addingChild = false, error = "$name's phone is paired. Finish the setup on that phone.") }
+    }
+
+    /** Makes the code that invites another parent to the family. */
     fun createPairingCode(role: Role) = launchAction {
         val (family, _) = parentOnScreen() ?: return@launchAction
         if (_state.value.demo) {
-            // A sample code that was never stored anywhere, so it cannot pair a phone.
+            // A sample code that was never stored anywhere, so it cannot be used to join.
             val expires = System.currentTimeMillis() + PairingCodes.VALID_MINUTES * 60_000
             _state.update { it.copy(pairingCode = PairingCode(PairingCodes.generate(), role, expires)) }
             return@launchAction
@@ -433,7 +516,7 @@ class AppViewModel(
         val profile = repo.loadProfile()
         when {
             profile != null -> showHome(profile)
-            repo.isAnonymous -> _state.update { it.copy(screen = Screen.ChildPairing) }
+            repo.isAnonymous -> startChildPairing()
             else -> _state.update { it.copy(screen = Screen.ParentSetup) }
         }
     }

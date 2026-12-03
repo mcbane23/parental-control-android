@@ -4,6 +4,8 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.QuerySnapshot
@@ -24,6 +26,9 @@ class PairingException(message: String) : Exception(message)
  *  - families/{familyId}            -> name, ownerUid, createdAt
  *  - families/{familyId}/members/{uid} -> name, role, owner, fullControl, code
  *  - pairingCodes/{code}            -> familyId, familyName, role, createdBy, expiresAt
+ *                                      (a parent inviting another parent)
+ *  - pairingRequests/{code}         -> deviceUid, createdAt
+ *                                      (a child phone showing its code, until a parent uses it)
  *
  * [DeviceRepository] and [PushRepository] describe what else lives under a family.
  *
@@ -196,7 +201,95 @@ class FamilyRepository(
         return UserProfile(uid, familyRef.id, Role.PARENT)
     }
 
-    /** Creates a short-lived code that lets a child phone or a second parent join the family. */
+    /**
+     * On a child phone: puts up a fresh code that a parent types or scans to add this phone
+     * to their family, and takes back the codes it showed before. The server stamps the time,
+     * so a wrong clock on the phone does not matter; the code is good for
+     * [PairingCodes.VALID_MINUTES] from then.
+     */
+    suspend fun createPairingRequest(): PairingCode {
+        val uid = requireNotNull(currentUid) { "Not signed in" }
+        deletePairingRequests()
+        var failure: Exception? = null
+        // A code that another phone is showing right now is refused; another one is tried.
+        repeat(CODE_ATTEMPTS) {
+            val code = PairingCodes.generate()
+            try {
+                db.collection(REQUESTS).document(code)
+                    .set(mapOf("deviceUid" to uid, "createdAt" to FieldValue.serverTimestamp()))
+                    .await()
+                return PairingCode(code, Role.CHILD, System.currentTimeMillis() + PairingCodes.VALID_MINUTES * 60_000)
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+                failure = e
+            }
+        }
+        throw checkNotNull(failure)
+    }
+
+    /** On a child phone: takes back every code it is still showing. */
+    suspend fun deletePairingRequests() {
+        val uid = currentUid ?: return
+        db.collection(REQUESTS).whereEqualTo("deviceUid", uid).get(Source.SERVER).await().deleteAll()
+    }
+
+    /** On a child phone: emits once a parent has added it to a family. */
+    fun joinedFamily(uid: String): Flow<Unit> = callbackFlow {
+        val registration = db.collection(USERS).document(uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            if (snapshot != null && snapshot.exists()) trySend(Unit)
+        }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * On a parent's phone: adds the child phone that is showing [rawCode] to the family, as
+     * [name]. One write creates its entries and uses up the code, so a code pairs one phone
+     * once. Only parents with full control may do this; the security rules enforce it.
+     */
+    suspend fun pairChildDevice(familyId: String, rawCode: String, name: String) {
+        val code = PairingCodes.normalize(rawCode)
+        if (!PairingCodes.isWellFormed(code)) {
+            throw PairingException("The code should be ${PairingCodes.LENGTH} letters and digits.")
+        }
+        val requestRef = db.collection(REQUESTS).document(code)
+        val request = try {
+            requestRef.get(Source.SERVER).await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            throw PairingException("Pairing needs the newest Firestore rules. See docs/firebase-setup.md.")
+        }
+        val deviceUid = request.getString("deviceUid")
+            ?: throw PairingException("That code was not found. Check it against the child's phone and try again.")
+
+        val batch = db.batch()
+        batch.set(
+            db.collection(FAMILIES).document(familyId).collection(MEMBERS).document(deviceUid),
+            mapOf(
+                "name" to name,
+                "role" to Role.CHILD.id,
+                "owner" to false,
+                "fullControl" to false,
+                "code" to code,
+            ),
+        )
+        batch.set(
+            db.collection(USERS).document(deviceUid),
+            mapOf("familyId" to familyId, "role" to Role.CHILD.id),
+        )
+        batch.delete(requestRef)
+        try {
+            batch.commit().await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            throw PairingException("That code no longer works. Use the code the child's phone shows now.")
+        }
+    }
+
+    /** Creates a short-lived code that lets a second parent join the family. */
     suspend fun createPairingCode(family: Family, role: Role): PairingCode {
         val uid = requireNotNull(currentUid) { "Not signed in" }
         val code = PairingCodes.generate()
@@ -296,6 +389,8 @@ class FamilyRepository(
         const val FAMILIES = "families"
         const val MEMBERS = "members"
         const val CODES = "pairingCodes"
+        const val REQUESTS = "pairingRequests"
+        const val CODE_ATTEMPTS = 3
         const val PUSH_TOKENS = "pushTokens"
         const val DEVICES = "devices"
         const val REPORTS = "reports"

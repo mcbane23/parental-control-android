@@ -101,14 +101,20 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onBack = viewModel::backToWelcome,
                     )
                     Screen.ChildPairing -> ChildPairingScreen(
+                        code = state.childCode,
+                        failed = state.childCodeFailed,
                         busy = state.busy,
-                        onPair = viewModel::pairChildDevice,
-                        onBack = viewModel::backToWelcome,
+                        onRetry = viewModel::startChildPairing,
+                        onBack = viewModel::cancelChildPairing,
                     )
                     is Screen.ParentHome -> {
-                        val code = state.pairingCode
-                        if (code != null) {
-                            PairingCodeScreen(code, demo = state.demo, onDone = viewModel::dismissPairingCode)
+                        if (state.addingChild) {
+                            AddChildScreen(
+                                busy = state.busy,
+                                onPair = viewModel::addChildPhone,
+                                onMessage = viewModel::showMessage,
+                                onDone = viewModel::closeAddChild,
+                            )
                         } else {
                             ParentHomeScreen(
                                 family = screen.family,
@@ -120,7 +126,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                                 busy = state.busy,
                                 demo = state.demo,
                                 onDemo = viewModel::startDemo,
-                                onAddChild = { viewModel.createPairingCode(Role.CHILD) },
+                                onAddChild = viewModel::startAddChild,
                                 onOpenChild = viewModel::openChild,
                                 onOpenSettings = viewModel::openSettings,
                             )
