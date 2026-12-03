@@ -373,6 +373,15 @@ class FamilyRepository(
             .update("fullControl", fullControl).await()
     }
 
+    /**
+     * Changes the name a child phone is shown under. Parents with full control may do this;
+     * the security rules enforce it.
+     */
+    suspend fun renameMember(familyId: String, memberUid: String, name: String) {
+        db.collection(FAMILIES).document(familyId).collection(MEMBERS).document(memberUid)
+            .update("name", name).await()
+    }
+
     private fun DocumentSnapshot.toMember(): Member? {
         val role = Role.fromId(getString("role")) ?: return null
         return Member(

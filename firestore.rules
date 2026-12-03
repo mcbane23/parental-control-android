@@ -124,8 +124,14 @@ service cloud.firestore {
         );
 
         // Only the main parent can grant or remove full control, and never on themselves.
-        allow update: if isOwner(fid) && uid != request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullControl', 'name']);
+        // Parents with full control can change the name a child phone is shown under.
+        allow update: if (isOwner(fid) && uid != request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullControl', 'name']))
+          || (isManager(fid) && resource.data.role == 'child'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0
+            && request.resource.data.name.size() <= 40);
         // The main parent removes anyone, themselves only together with the family. Another
         // parent can leave by deleting their account. A child phone cannot remove itself.
         allow delete: if (isOwner(fid) && (uid != request.auth.uid || !existsAfter(familyPath(fid))))
