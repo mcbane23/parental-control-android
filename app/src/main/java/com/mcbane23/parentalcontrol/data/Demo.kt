@@ -181,6 +181,11 @@ object Demo {
     fun withAppRule(rules: ChildRules, packageName: String, rule: AppRule): ChildRules =
         rules.copy(apps = rules.apps + (packageName to rule))
 
+    /** Moves apps to other groups, as package name to new [AppRule.group]. */
+    fun withAppGroups(rules: ChildRules, groups: Map<String, String?>): ChildRules = rules.copy(
+        apps = rules.apps + groups.map { (pkg, group) -> pkg to (rules.apps[pkg] ?: AppRule()).copy(group = group) },
+    )
+
     /** Adds [group], or replaces the group with the same id. */
     fun withGroup(rules: ChildRules, group: AppGroup): ChildRules =
         rules.copy(groups = AppGroups.sorted(rules.groups.filter { it.id != group.id } + group))

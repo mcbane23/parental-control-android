@@ -166,6 +166,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSetParentPin = viewModel::setParentPin,
                         onSetDailyLimit = viewModel::setDailyLimit,
                         onSetAppRule = viewModel::setAppRule,
+                        onSetAppGroups = viewModel::setAppGroups,
                         onSaveGroup = viewModel::saveGroup,
                         onDeleteGroup = viewModel::deleteGroup,
                         zones = state.childZones,

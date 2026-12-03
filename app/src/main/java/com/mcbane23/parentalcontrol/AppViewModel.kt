@@ -269,6 +269,14 @@ class AppViewModel(
     }
 
     /** Adds a group of apps with a shared limit, or changes the one with the same id. */
+    /** Moves several apps to other groups at once, as package name to new group. */
+    fun setAppGroups(groups: Map<String, String?>) = launchAction {
+        if (groups.isEmpty()) return@launchAction
+        if (updateDemoChild { it.copy(rules = Demo.withAppGroups(it.rules, groups)) }) return@launchAction
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        requireDevices().setAppGroups(detail.family.id, detail.child.uid, groups)
+    }
+
     fun saveGroup(group: AppGroup) = launchAction {
         if (updateDemoChild { it.copy(rules = Demo.withGroup(it.rules, group)) }) return@launchAction
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction

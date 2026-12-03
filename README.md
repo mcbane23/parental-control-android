@@ -21,6 +21,7 @@ Step 3 has started:
 - Apps can be put in groups that share one daily limit: a default group for every app, extra
   groups with their own (usually larger) limit, and "always allowed". Each group has its
   own time, so using one up does not lock the others
+- A parent fills a group by ticking its apps in one list, instead of moving them one by one
 - The child phone enforces them with an accessibility service, also when offline
 - An app that is not allowed is covered at once by a full-screen message that names the app,
   its group and the limit, and stays covered however often it is opened again
