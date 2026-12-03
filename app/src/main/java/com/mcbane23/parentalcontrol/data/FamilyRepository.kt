@@ -6,6 +6,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -22,6 +24,8 @@ class PairingException(message: String) : Exception(message)
  *  - families/{familyId}            -> name, ownerUid, createdAt
  *  - families/{familyId}/members/{uid} -> name, role, owner, fullControl, code
  *  - pairingCodes/{code}            -> familyId, familyName, role, createdBy, expiresAt
+ *
+ * [DeviceRepository] and [PushRepository] describe what else lives under a family.
  *
  * The matching security rules are in firestore.rules at the repository root.
  */
@@ -42,6 +46,107 @@ class FamilyRepository(
     }
 
     fun signOut() = auth.signOut()
+
+    /**
+     * Proves again who is signed in, with a credential from a fresh Google sign-in. Fails
+     * when it belongs to another account. Firebase only deletes a sign-in confirmed like this.
+     */
+    suspend fun confirmSignIn(credential: AuthCredential) {
+        requireNotNull(auth.currentUser) { "Not signed in" }.reauthenticate(credential).await()
+    }
+
+    /** Removes the signed-in account from Firebase itself, which also signs it out. */
+    suspend fun deleteSignIn() {
+        auth.currentUser?.delete()?.await()
+    }
+
+    /**
+     * On a child phone whose family is gone: removes its nameless sign-in, or at least
+     * signs it out, so the phone is back where it was before pairing.
+     */
+    suspend fun dropChildSignIn() {
+        val user = auth.currentUser ?: return
+        if (!user.isAnonymous) return
+        runCatching { user.delete().await() }
+        auth.signOut()
+    }
+
+    /**
+     * Emits once the server says that [uid] no longer belongs to any family: its family was
+     * deleted, or a parent deleted their account on another phone. Says nothing while
+     * offline, because a missing answer is not a removal.
+     */
+    fun removedFromFamily(uid: String): Flow<Unit> = callbackFlow {
+        val registration = db.collection(USERS).document(uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            if (snapshot != null && !snapshot.exists() && !snapshot.metadata.isFromCache) trySend(Unit)
+        }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Deletes the whole family: what its child phones reported, the rules, zones and PIN set
+     * for them, every member, the notification entries and unused pairing codes. Only the
+     * main parent may do this; the security rules enforce it.
+     *
+     * Everything is read from the server, so nothing is left behind because this phone did
+     * not know about it. The family itself goes last and together with the main parent's own
+     * entries, so that a run that was cut short can simply be repeated.
+     */
+    suspend fun deleteFamily(familyId: String) {
+        val uid = requireNotNull(currentUid) { "Not signed in" }
+        val family = db.collection(FAMILIES).document(familyId)
+
+        // First the two things only the newest security rules allow, so that with older
+        // rules this stops before anything is deleted.
+        family.collection(PUSH_TOKENS).get(Source.SERVER).await().deleteAll()
+        db.collection(CODES).whereEqualTo("familyId", familyId).get(Source.SERVER).await().deleteAll()
+
+        val members = family.collection(MEMBERS).get(Source.SERVER).await()
+        val devices = family.collection(DEVICES).get(Source.SERVER).await()
+        // A phone that never reported has a member entry but no device document, and its
+        // rules still sit below where that document would be.
+        for (deviceId in (devices.documents.map { it.id } + members.documents.map { it.id }).toSet()) {
+            val device = family.collection(DEVICES).document(deviceId)
+            device.collection(REPORTS).get(Source.SERVER).await().deleteAll()
+            device.collection(SETTINGS).get(Source.SERVER).await().deleteAll()
+            device.delete().await()
+        }
+        for (member in members.documents) {
+            if (member.id == uid) continue
+            db.collection(USERS).document(member.id).delete().await()
+            member.reference.delete().await()
+        }
+
+        val batch = db.batch()
+        batch.delete(family.collection(MEMBERS).document(uid))
+        batch.delete(db.collection(USERS).document(uid))
+        batch.delete(family)
+        batch.commit().await()
+    }
+
+    /**
+     * Takes a parent who is not the main parent out of the family: their entry, their
+     * notification entries and the pairing codes they made. The family stays for the others.
+     */
+    suspend fun leaveFamily(familyId: String) {
+        val uid = requireNotNull(currentUid) { "Not signed in" }
+        val family = db.collection(FAMILIES).document(familyId)
+        family.collection(PUSH_TOKENS).whereEqualTo("uid", uid).get(Source.SERVER).await().deleteAll()
+        db.collection(CODES).whereEqualTo("createdBy", uid).get(Source.SERVER).await().deleteAll()
+
+        val batch = db.batch()
+        batch.delete(family.collection(MEMBERS).document(uid))
+        batch.delete(db.collection(USERS).document(uid))
+        batch.commit().await()
+    }
+
+    private suspend fun QuerySnapshot.deleteAll() {
+        for (doc in documents) doc.reference.delete().await()
+    }
 
     suspend fun loadProfile(): UserProfile? {
         val uid = currentUid ?: return null
@@ -191,5 +296,9 @@ class FamilyRepository(
         const val FAMILIES = "families"
         const val MEMBERS = "members"
         const val CODES = "pairingCodes"
+        const val PUSH_TOKENS = "pushTokens"
+        const val DEVICES = "devices"
+        const val REPORTS = "reports"
+        const val SETTINGS = "settings"
     }
 }

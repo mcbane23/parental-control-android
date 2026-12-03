@@ -144,8 +144,20 @@ fun ParentSetupScreen(
     onCreateFamily: (familyName: String, parentName: String) -> Unit,
     onJoinFamily: (code: String, parentName: String) -> Unit,
     onDemo: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteAccountDialog(
+            text = DeleteAccount.TEXT_NO_FAMILY,
+            onConfirm = {
+                confirmDelete = false
+                onDeleteAccount()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
     var parentName by rememberSaveable { mutableStateOf(suggestedName) }
     var familyName by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -193,6 +205,7 @@ fun ParentSetupScreen(
         }
         TextButton(onClick = onDemo, enabled = !busy) { Text("Try the parent demo first") }
         TextButton(onClick = onBack, enabled = !busy) { Text("Sign out") }
+        DeleteAccountButton(enabled = !busy, onClick = { confirmDelete = true })
     }
 }
 

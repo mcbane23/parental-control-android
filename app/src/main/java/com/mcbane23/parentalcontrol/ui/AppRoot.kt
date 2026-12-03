@@ -97,6 +97,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onCreateFamily = viewModel::createFamily,
                         onJoinFamily = viewModel::joinAsParent,
                         onDemo = viewModel::startDemo,
+                        onDeleteAccount = { viewModel.deleteAccount(activity) },
                         onBack = viewModel::backToWelcome,
                     )
                     Screen.ChildPairing -> ChildPairingScreen(
@@ -141,6 +142,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                                 onInviteParent = { viewModel.createPairingCode(Role.PARENT) },
                                 onSetFullControl = viewModel::setFullControl,
                                 onSignOut = viewModel::backToWelcome,
+                                onDeleteAccount = { viewModel.deleteAccount(activity) },
                                 onBack = viewModel::closeSettings,
                             )
                         }
