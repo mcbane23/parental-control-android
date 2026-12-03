@@ -15,7 +15,7 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 26
+        versionCode = 27
         versionName = "0.18.0"
     }
 
