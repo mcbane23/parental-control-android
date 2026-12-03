@@ -22,6 +22,7 @@ import com.mcbane23.parentalcontrol.data.Family
 import com.mcbane23.parentalcontrol.data.FamilyRepository
 import com.mcbane23.parentalcontrol.data.GoogleSignIn
 import com.mcbane23.parentalcontrol.data.Member
+import com.mcbane23.parentalcontrol.data.Members
 import com.mcbane23.parentalcontrol.data.PairingCode
 import com.mcbane23.parentalcontrol.data.PairingCodes
 import com.mcbane23.parentalcontrol.data.PushRepository
@@ -418,6 +419,31 @@ class AppViewModel(
             return@launchAction
         }
         requireRepo().setFullControl(family.id, member.uid, fullControl)
+    }
+
+    /** Gives the child phone on screen another name, everywhere it is shown. */
+    fun renameChild(name: String) = launchAction {
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        val clean = Members.cleanName(name)
+        if (clean.isEmpty() || clean == detail.child.name) return@launchAction
+        val uid = detail.child.uid
+        if (_state.value.demo) {
+            demoChildren = demoChildren.map { if (it.member.uid == uid) it.copy(member = it.member.copy(name = clean)) else it }
+            _state.update { state ->
+                state.copy(members = state.members.map { if (it.uid == uid) it.copy(name = clean) else it })
+            }
+        } else {
+            requireRepo().renameMember(detail.family.id, uid, clean)
+        }
+        // The screen keeps its own copy of the child, so the new name goes there too.
+        _state.update { state ->
+            val screen = state.screen
+            if (screen is Screen.ChildDetail && screen.child.uid == uid) {
+                state.copy(screen = screen.copy(child = screen.child.copy(name = clean)))
+            } else {
+                state
+            }
+        }
     }
 
     fun clearError() {
