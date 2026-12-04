@@ -122,6 +122,18 @@ class DemoTest {
     }
 
     @Test
+    fun notificationsAreNewestFirstAndNoneComesFromASwitchedOffApp() {
+        for (child in children) {
+            assertTrue(child.notifications.isNotEmpty())
+            assertTrue(child.notifications.all { it.timeMillis <= now })
+            assertEquals(child.notifications.sortedByDescending { it.timeMillis }, child.notifications)
+            assertTrue(child.notifications.none { it.packageName in child.mutedNotifications })
+        }
+        assertEquals(setOf("a", "b"), Demo.withMuted(setOf("a"), "b", off = true))
+        assertEquals(setOf("a"), Demo.withMuted(setOf("a", "b"), "b", off = false))
+    }
+
+    @Test
     fun refreshMovesThePinAndTheClock() {
         val before = children.first().location
         val after = Demo.refreshed(before, now + 1000)

@@ -265,6 +265,7 @@ class GuardAccessibilityService : AccessibilityService() {
         pinOverlay.hide()
         // Before the protection goes, or switching it off would be recorded as an alert.
         Alerts.forget(this)
+        NotificationStore.forget(this)
         runCatching {
             getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(this))
         }

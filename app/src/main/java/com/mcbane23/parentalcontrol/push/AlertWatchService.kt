@@ -22,6 +22,8 @@ import com.mcbane23.parentalcontrol.R
 import com.mcbane23.parentalcontrol.data.Alert
 import com.mcbane23.parentalcontrol.data.AlertMessages
 import com.mcbane23.parentalcontrol.data.AlertWatch
+import com.mcbane23.parentalcontrol.data.ChildNotification
+import com.mcbane23.parentalcontrol.data.NotificationLog
 import com.mcbane23.parentalcontrol.data.DeviceRepository
 import com.mcbane23.parentalcontrol.data.FamilyRepository
 import com.mcbane23.parentalcontrol.data.Member
@@ -123,6 +125,21 @@ class AlertWatchService : Service() {
                     }
                 }
             }
+            if (config.settings.childNotifications) {
+                launch {
+                    children.collectLatest { list ->
+                        coroutineScope {
+                            for (child in list) {
+                                launch {
+                                    devices.notifications(config.familyId, child.uid)
+                                        .retryWhen { _, _ -> delay(RETRY_MS); true }
+                                        .collect { notifications -> showNewNotifications(config, child, notifications) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (config.settings.unreachable) {
                 launch {
                     delay(FIRST_CHECK_MS)
@@ -149,6 +166,26 @@ class AlertWatchService : Service() {
             // Arriving at a zone replaces the note about leaving it, and the other way round.
             val tag = if (alert.zone != null) "${child.uid}-ZONE-${alert.zone}" else "${child.uid}-${alert.type.name}"
             PushNotifications.show(this, text.title, text.body, tag = tag)
+        }
+        prefs.edit().putLong(key, fresh.last().timeMillis).apply()
+    }
+
+    /** Passes on what the child phone received, one notification per app so the shade stays short. */
+    private fun showNewNotifications(config: WatchConfig, child: Member, notifications: List<ChildNotification>) {
+        val prefs = prefs()
+        val key = "notified_${child.uid}"
+        val shownUntil = maxOf(prefs.getLong(key, 0L), config.notificationsSinceMillis)
+        val fresh = NotificationLog.fresh(notifications, shownUntil)
+        if (fresh.isEmpty()) return
+        for (item in fresh) {
+            val text = NotificationLog.parentText(child.name, item)
+            PushNotifications.show(
+                this,
+                text.title,
+                text.body,
+                tag = "${child.uid}-APP-${item.packageName}",
+                channelId = PushNotifications.CHILD_CHANNEL_ID,
+            )
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
     }

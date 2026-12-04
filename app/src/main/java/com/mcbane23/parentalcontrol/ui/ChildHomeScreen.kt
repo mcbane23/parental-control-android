@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -256,6 +257,27 @@ fun ChildHomeScreen(
             )
         }
 
+        if (status != null && !status.notificationAccess) {
+            SetupCard(
+                icon = Icons.Filled.Notifications,
+                title = "5. Notifications (optional)",
+                body = "Lets parents read the notifications that arrive on this phone: the app, the title " +
+                    "and the text. Choose Parental Control in the list and allow it. " +
+                    "If the parent PIN is asked for first, enter it and carry on.\n\n" +
+                    "If Android says the setting is restricted: open App info below, tap the three dots " +
+                    "at the top right, choose \"Allow restricted settings\", then try again. " +
+                    "The rules, location and protection work without this step.",
+                button = "Open notification access",
+                onClick = {
+                    if (!context.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
+                        context.open(Intent(Settings.ACTION_SETTINGS))
+                    }
+                },
+                secondButton = "App info",
+                onSecondClick = { context.openAppInfo() },
+            )
+        }
+
         AppCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CardHeader(Icons.Filled.DateRange, "Today")
@@ -362,6 +384,14 @@ fun ChildHomeScreen(
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (status?.notificationAccess == true) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        "Your parents can read the notifications that arrive on this phone: the app, " +
+                            "the title and the text.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
 
