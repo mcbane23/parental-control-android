@@ -330,13 +330,12 @@ class LocationService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Parental Control is active")
+            .setContentTitle(getString(R.string.service_notification_title, getString(R.string.app_name)))
             .setContentText(
-                when {
-                    !LocationPermissions.isSwitchedOn(this) ->
-                        "Location is switched off in this phone's settings. Switch it on."
-                    published -> "This phone's location is shared with your family."
-                    else -> "Looking for this phone's position."
+                if (LocationPermissions.isSwitchedOn(this)) {
+                    getString(R.string.service_notification_text)
+                } else {
+                    "Location is switched off in this phone's settings. Switch it on."
                 },
             )
             .setOnlyAlertOnce(true)
