@@ -78,7 +78,7 @@ fun ProtectionCard(
             )
             if (canManage) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { editingPin = true }, enabled = !busy, shape = MaterialTheme.shapes.small) {
+                    OutlinedButton(onClick = { editingPin = true }, enabled = !busy, shape = PillShape) {
                         Text(if (rules.pinSet) "Change PIN" else "Set PIN")
                     }
                     if (rules.pinSet) {

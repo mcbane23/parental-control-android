@@ -165,7 +165,7 @@ private fun Key(label: String, height: Dp, enabled: Boolean, description: String
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
+        shape = PillShape,
         contentPadding = PaddingValues(0.dp),
         modifier = Modifier
             .size(KeyWidth, height)

@@ -180,7 +180,7 @@ private fun NotAllowedNote() {
                 )
             }
         },
-        shape = MaterialTheme.shapes.small,
+        shape = PillShape,
     ) { Text("Open notification settings") }
 }
 

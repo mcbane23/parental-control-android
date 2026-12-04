@@ -173,7 +173,7 @@ fun ParentSetupScreen(
             onValueChange = { parentName = it },
             label = { Text("Your name") },
             singleLine = true,
-            shape = MaterialTheme.shapes.small,
+            shape = PillShape,
             modifier = Modifier.fillMaxWidth(),
         )
         AppCard {
@@ -184,13 +184,13 @@ fun ParentSetupScreen(
                     onValueChange = { familyName = it },
                     label = { Text("Family name") },
                     singleLine = true,
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
                     onClick = { onCreateFamily(familyName, parentName) },
                     enabled = !busy && familyName.isNotBlank() && parentName.isNotBlank(),
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Create family") }
             }
@@ -202,7 +202,7 @@ fun ParentSetupScreen(
                 OutlinedButton(
                     onClick = { onJoinFamily(code, parentName) },
                     enabled = !busy && PairingCodes.isWellFormed(code) && parentName.isNotBlank(),
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Join family") }
             }
@@ -263,7 +263,7 @@ fun ChildPairingScreen(
             failed -> Button(
                 onClick = onRetry,
                 enabled = !busy,
-                shape = MaterialTheme.shapes.small,
+                shape = PillShape,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Try again") }
             else -> {
@@ -289,7 +289,7 @@ fun CodeField(code: String, onChange: (String) -> Unit) {
         singleLine = true,
         textStyle = MaterialTheme.typography.titleLarge.copy(letterSpacing = 4.sp),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-        shape = MaterialTheme.shapes.small,
+        shape = PillShape,
         modifier = Modifier.fillMaxWidth(),
     )
 }

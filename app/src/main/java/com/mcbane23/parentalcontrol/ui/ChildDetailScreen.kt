@@ -2,10 +2,13 @@ package com.mcbane23.parentalcontrol.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,7 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
@@ -31,12 +37,15 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -78,7 +87,7 @@ import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
 import java.util.UUID
 
-/** Alerts on the overview before the rest is left to the Device tab. */
+/** Alerts on the Today tab before the rest is left to the Activity tab. */
 private const val OVERVIEW_ALERTS = 3
 
 /** The dialog that is open, if any. */
@@ -95,14 +104,20 @@ private sealed interface Editing {
     data class Notification(val item: ChildNotification) : Editing
 }
 
+/** What the Activity tab lists: everything in one line of time, or one kind only. */
+private enum class ActivityKind(val label: String) { ALL("All"), NOTIFICATIONS("Notifications"), ALERTS("Alerts") }
+
 /**
- * One child phone, for a parent, on five tabs: an overview to look at, the apps with their
- * groups and limits, the notifications the phone received, the map with its zones, and the
- * things that are set once for the device.
+ * One child phone, for a parent, on four tabs: today at a glance, the apps with their groups
+ * and limits, the map with its zones, and what happened on the phone (notifications and
+ * alerts). What is set once for the device opens from the gear at the top.
  */
 @Composable
 fun ChildDetailScreen(
     child: Member,
+    /** Every child phone of the family, for switching to another one from the header. */
+    children: List<Member>,
+    onSwitchChild: (Member) -> Unit,
     tab: ChildTab,
     onSelectTab: (ChildTab) -> Unit,
     canManage: Boolean,
@@ -147,14 +162,16 @@ fun ChildDetailScreen(
     var editing by remember { mutableStateOf<Editing?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var notificationFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var activityKind by rememberSaveable { mutableStateOf(ActivityKind.ALL) }
     val shownNotifications = NotificationLog.visible(notifications, notificationSettings.muted)
     // Back undoes one thing at a time: a search or a filter on the tab first, then the tab
-    // itself for the overview, and only from the overview does it leave the child.
+    // itself for Today, and only from Today does it leave the child.
     val filtering = notificationFilter?.let { wanted -> shownNotifications.any { it.packageName == wanted } } == true
     val goBack: () -> Unit = {
         when {
             tab == ChildTab.APPS && query.isNotEmpty() -> query = ""
-            tab == ChildTab.NOTIFICATIONS && filtering -> notificationFilter = null
+            tab == ChildTab.NOTIFICATIONS && activityKind == ActivityKind.NOTIFICATIONS && filtering -> notificationFilter = null
+            tab == ChildTab.NOTIFICATIONS && activityKind != ActivityKind.ALL -> activityKind = ActivityKind.ALL
             tab != ChildTab.OVERVIEW -> onSelectTab(ChildTab.OVERVIEW)
             else -> onBack()
         }
@@ -169,27 +186,27 @@ fun ChildDetailScreen(
 
     AdaptivePanes(
         header = {
-            AppHeader(
-                title = child.name,
-                subtitle = status?.takeIf { it.lastSeenMillis > 0 }
-                    ?.let { "Last report ${relativeTime(it.lastSeenMillis, System.currentTimeMillis())}" },
+            ChildHeader(
+                child = child,
+                children = children,
+                onSwitchChild = onSwitchChild,
+                lastSeenMillis = status?.lastSeenMillis ?: 0L,
+                deviceOpen = tab == ChildTab.DEVICE,
                 // The arrow does what the back button does.
                 onBack = goBack,
-                trailing = {
-                    if (canManage) {
-                        IconButton(onClick = { editing = Editing.Name }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Change name")
-                        }
-                    }
-                },
+                onOpenDevice = { onSelectTab(if (tab == ChildTab.DEVICE) ChildTab.OVERVIEW else ChildTab.DEVICE) },
             )
         },
-        paneKey = tab,
+        // The kind is part of the key so a change of filter starts the list from the top.
+        paneKey = tab to activityKind,
         footer = { ChildTabs(tab, onSelectTab) },
         first = {
             when (tab) {
                 ChildTab.OVERVIEW -> {
-                    item { StatusCard(status) }
+                    // Only said when something is wrong: the calm case needs no card.
+                    if (status == null || DeviceHealth.failed(status).isNotEmpty()) {
+                        item { StatusCard(status) }
+                    }
                     item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
                     item { HistoryCard(history, today) }
                 }
@@ -217,21 +234,28 @@ fun ChildDetailScreen(
                         onEditApp = { editing = Editing.App(it) },
                     )
                 }
-                ChildTab.NOTIFICATIONS -> notificationControls(
-                    childName = child.name,
-                    accessOn = status?.notificationAccess != false,
-                    apps = notificationApps,
-                    canManage = canManage,
-                    push = push,
-                    demo = demo,
-                    busy = busy,
-                    onSetPush = onSetPush,
-                    onChooseApps = { editing = Editing.AppSwitches },
-                )
+                ChildTab.NOTIFICATIONS -> {
+                    item(key = "activity:kinds") { ActivityKinds(activityKind, onSelect = { activityKind = it }) }
+                    when (activityKind) {
+                        ActivityKind.ALL -> activityTimeline(
+                            notifications = shownNotifications,
+                            alerts = alerts,
+                            onOpen = { editing = Editing.Notification(it) },
+                        )
+                        ActivityKind.NOTIFICATIONS -> notificationList(
+                            notifications = shownNotifications,
+                            filter = notificationFilter,
+                            onFilter = { notificationFilter = it },
+                            onOpen = { editing = Editing.Notification(it) },
+                        )
+                        ActivityKind.ALERTS -> item(key = "activity:alerts") { AlertsCard(alerts, title = "Alerts") }
+                    }
+                }
                 ChildTab.LOCATION -> {
                     item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones) }
                 }
                 ChildTab.DEVICE -> {
+                    item { SectionHeader("Device settings") }
                     item { NameCard(child.name, onEdit = if (canManage) ({ editing = Editing.Name }) else null) }
                     item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
                     item { PermissionsCard(status) }
@@ -245,7 +269,12 @@ fun ChildDetailScreen(
                     item {
                         AlertsCard(alerts, title = "Latest alerts", max = OVERVIEW_ALERTS) {
                             if (alerts.size > OVERVIEW_ALERTS) {
-                                TextButton(onClick = { onSelectTab(ChildTab.DEVICE) }) { Text("See all") }
+                                TextButton(
+                                    onClick = {
+                                        activityKind = ActivityKind.ALERTS
+                                        onSelectTab(ChildTab.NOTIFICATIONS)
+                                    },
+                                ) { Text("See all") }
                             }
                         }
                     }
@@ -289,7 +318,7 @@ fun ChildDetailScreen(
                         item {
                             OutlinedButton(
                                 onClick = { editing = Editing.Group(null) },
-                                shape = MaterialTheme.shapes.small,
+                                shape = PillShape,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -299,12 +328,21 @@ fun ChildDetailScreen(
                         }
                     }
                 }
-                ChildTab.NOTIFICATIONS -> notificationList(
-                    notifications = shownNotifications,
-                    filter = notificationFilter,
-                    onFilter = { notificationFilter = it },
-                    onOpen = { editing = Editing.Notification(it) },
-                )
+                // What decides which notifications arrive, under the list they belong to.
+                ChildTab.NOTIFICATIONS -> {
+                    item(key = "activity:settings") { SectionHeader("Notification settings") }
+                    notificationControls(
+                        childName = child.name,
+                        accessOn = status?.notificationAccess != false,
+                        apps = notificationApps,
+                        canManage = canManage,
+                        push = push,
+                        demo = demo,
+                        busy = busy,
+                        onSetPush = onSetPush,
+                        onChooseApps = { editing = Editing.AppSwitches },
+                    )
+                }
                 ChildTab.LOCATION -> {
                     item {
                         SectionHeader("Zones") {
@@ -335,7 +373,7 @@ fun ChildDetailScreen(
                             OutlinedButton(
                                 onClick = { onOpenZones("") },
                                 enabled = !busy,
-                                shape = MaterialTheme.shapes.small,
+                                shape = PillShape,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -345,9 +383,7 @@ fun ChildDetailScreen(
                         }
                     }
                 }
-                ChildTab.DEVICE -> {
-                    item { AlertsCard(alerts, title = "Alert history") }
-                }
+                ChildTab.DEVICE -> Unit
             }
         },
     )
@@ -426,36 +462,164 @@ fun ChildDetailScreen(
     }
 }
 
-/** The five tabs at the bottom of a child's screen. */
+/** The tabs of a child's screen, in the order they are shown. The device settings are not one of them. */
+private val BottomTabs = listOf(ChildTab.OVERVIEW, ChildTab.APPS, ChildTab.LOCATION, ChildTab.NOTIFICATIONS)
+
 @Composable
 private fun ChildTabs(selected: ChildTab, onSelect: (ChildTab) -> Unit) {
-    Column {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            // The screen around it already keeps clear of the system bars.
-            windowInsets = WindowInsets(0, 0, 0, 0),
-        ) {
-            ChildTab.entries.forEach { tab ->
-                val (icon, label) = tab.look()
-                NavigationBarItem(
-                    selected = tab == selected,
-                    onClick = { onSelect(tab) },
-                    icon = { Icon(icon, contentDescription = null) },
-                    label = { Text(label, maxLines = 1) },
-                )
+    PillTabs(
+        tabs = BottomTabs.map { tab -> tab.look().let { (icon, label) -> PillTab(icon, label) } },
+        selected = BottomTabs.indexOf(selected),
+        onSelect = { onSelect(BottomTabs[it]) },
+    )
+}
+
+private fun ChildTab.look(): Pair<ImageVector, String> = when (this) {
+    ChildTab.OVERVIEW -> Icons.Filled.Home to "Today"
+    ChildTab.APPS -> Icons.Filled.Menu to "Apps"
+    ChildTab.NOTIFICATIONS -> Icons.Filled.Notifications to "Activity"
+    ChildTab.LOCATION -> Icons.Filled.LocationOn to "Location"
+    ChildTab.DEVICE -> Icons.Filled.Settings to "Device"
+}
+
+/**
+ * The top of a child's screen: back, the child's name as the way to another child's phone,
+ * and the gear for what is set once on this device.
+ */
+@Composable
+private fun ChildHeader(
+    child: Member,
+    children: List<Member>,
+    onSwitchChild: (Member) -> Unit,
+    lastSeenMillis: Long,
+    deviceOpen: Boolean,
+    onBack: () -> Unit,
+    onOpenDevice: () -> Unit,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    val others = children.size > 1
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+        Box(Modifier.weight(1f)) {
+            Surface(
+                onClick = { choosing = true },
+                enabled = others,
+                shape = PillShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 4.dp, end = if (others) 8.dp else 16.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Avatar(child.name, size = 36.dp, shape = CircleShape)
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(child.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (lastSeenMillis > 0) {
+                            Text(
+                                "Seen ${relativeTime(lastSeenMillis, System.currentTimeMillis())}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (others) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch to another child")
+                }
             }
+            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                children.forEach { other ->
+                    DropdownMenuItem(
+                        text = { Text(other.name) },
+                        leadingIcon = { Avatar(other.name, size = 32.dp, shape = CircleShape) },
+                        trailingIcon = {
+                            if (other.uid == child.uid) Icon(Icons.Filled.Check, contentDescription = "Shown now")
+                        },
+                        onClick = {
+                            choosing = false
+                            onSwitchChild(other)
+                        },
+                    )
+                }
+            }
+        }
+        RoundIconButton(
+            Icons.Filled.Settings,
+            if (deviceOpen) "Close device settings" else "Device settings",
+            onClick = onOpenDevice,
+            selected = deviceOpen,
+        )
+    }
+}
+
+/** The three kinds of the Activity tab as a row of chips. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActivityKind.entries.forEach { kind ->
+            FilterChip(
+                selected = kind == selected,
+                onClick = { onSelect(kind) },
+                label = { Text(kind.label) },
+                shape = PillShape,
+            )
         }
     }
 }
 
-private fun ChildTab.look(): Pair<ImageVector, String> = when (this) {
-    ChildTab.OVERVIEW -> Icons.Filled.Home to "Overview"
-    ChildTab.APPS -> Icons.Filled.Menu to "Apps"
-    // Short, so that five labels fit next to each other on a narrow phone.
-    ChildTab.NOTIFICATIONS -> Icons.Filled.Notifications to "Notifs"
-    ChildTab.LOCATION -> Icons.Filled.LocationOn to "Location"
-    ChildTab.DEVICE -> Icons.Filled.Settings to "Device"
+/** Longest list the Activity tab shows at once. */
+private const val TIMELINE_MAX = 200
+
+/**
+ * Notifications and alerts in one list, newest first.
+ *
+ * @param notifications already without the apps that are switched off
+ */
+private fun LazyListScope.activityTimeline(
+    notifications: List<ChildNotification>,
+    alerts: List<Alert>,
+    onOpen: (ChildNotification) -> Unit,
+) {
+    val entries = buildList<Pair<Long, Any>> {
+        notifications.forEach { add(it.timeMillis to it) }
+        alerts.forEach { add(it.timeMillis to it) }
+    }.sortedByDescending { it.first }.take(TIMELINE_MAX)
+    if (entries.isEmpty()) {
+        item(key = "activity:empty") {
+            EmptyState(
+                icon = Icons.Filled.Notifications,
+                title = "Nothing yet",
+                body = "Notifications that arrive on the child's phone, zone arrivals, protection changes " +
+                    "and PIN use show up here, newest first.",
+            )
+        }
+        return
+    }
+    // Two entries can share a time, so the place in the list is part of the key.
+    items(entries.size, key = { index -> "activity:$index:${entries[index].first}" }) { index ->
+        when (val entry = entries[index].second) {
+            is ChildNotification -> NotificationRow(entry, onClick = { onOpen(entry) })
+            is Alert -> AppCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconBubble(Icons.Filled.Warning, tone = Tone.Attention, size = 36.dp)
+                    AlertRow(entry, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 private fun matches(app: AppUsage, query: String): Boolean =
@@ -476,7 +640,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
             }
         },
         singleLine = true,
-        shape = MaterialTheme.shapes.small,
+        shape = PillShape,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -654,18 +818,32 @@ private fun TodayCard(
 ) {
     val packages = apps.map { it.packageName }
     val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, packages)
+    val defaultUsed = used[null] ?: 0L
+    val limit = rules.dailyLimitMinutes
     AppCard {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CardHeader(Icons.Filled.DateRange, "Today") {
-                TextButton(onClick = onOpenApps) { Text("Apps and limits") }
-            }
-            Column {
-                Text(formatDuration(status?.usedTodayMs ?: 0L), style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    if (reportedToday) "in all apps together" else "The phone has not reported yet today.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // The ring follows the default group, the one limit most apps share.
+                if (limit != null) UsageRing(defaultUsed / (limit * 60_000f), size = 104.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "Screen time today",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(formatDuration(status?.usedTodayMs ?: 0L), style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        when {
+                            !reportedToday -> "The phone has not reported yet today."
+                            limit == null -> "in all apps together"
+                            defaultUsed >= limit * 60_000L -> "$DEFAULT_GROUP_NAME limit of ${formatMinutes(limit)} is used up"
+                            else -> "${formatDuration(limit * 60_000L - defaultUsed)} left in $DEFAULT_GROUP_NAME"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onOpenApps, contentPadding = PaddingValues(0.dp)) { Text("Apps and limits") }
+                }
             }
             GroupTime(DEFAULT_GROUP_NAME, used[null] ?: 0L, rules.dailyLimitMinutes)
             rules.groups.forEach { group -> GroupTime(group.name, used[group.id] ?: 0L, group.limitMinutes) }

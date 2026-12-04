@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -96,9 +98,7 @@ fun ParentHomeScreen(
                 title = family.name,
                 subtitle = "${count(children.size, "child", "children")}, ${count(parents.size, "parent", "parents")}",
                 trailing = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                    }
+                    RoundIconButton(Icons.Filled.Settings, "Settings", onClick = onOpenSettings)
                 },
             )
         },
@@ -132,7 +132,7 @@ fun ParentHomeScreen(
                     Button(
                         onClick = onAddChild,
                         enabled = !busy,
-                        shape = MaterialTheme.shapes.small,
+                        shape = PillShape,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -195,38 +195,52 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
         status == null -> "Waiting for the phone to finish setup"
         failed.isNotEmpty() -> failed.first().short
         silent -> "Last report ${relativeTime(status.lastSeenMillis, now)}"
-        else -> listOfNotNull(
-            if (status.usedTodayMs >= 60_000) "${formatDuration(status.usedTodayMs)} today" else "Not used today",
-            summary?.zone?.let { "At ${it.name}" },
-        ).joinToString(" · ")
+        else -> summary?.zone?.let { "At ${it.name}" }
+            ?: if (summary?.location != null) "Not in a zone" else "No position yet"
     }
     AppCard(onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Avatar(child.name, tone = if (failed.isNotEmpty()) Tone.Attention else Tone.Accent)
-            Column(Modifier.weight(1f)) {
-                Text(child.name, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Avatar(
+                    child.name,
+                    size = 48.dp,
+                    shape = CircleShape,
+                    tone = if (failed.isNotEmpty()) Tone.Attention else Tone.Accent,
                 )
+                Column(Modifier.weight(1f)) {
+                    Text(child.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (status != null && status.lastSeenMillis > 0) {
+                        Text(
+                            "Seen ${relativeTime(status.lastSeenMillis, now)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                when {
+                    status == null -> StatusChip("Setup", Tone.Neutral)
+                    failed.isNotEmpty() -> StatusChip("Check", Tone.Attention)
+                    silent -> StatusChip("Offline", Tone.Neutral)
+                    else -> StatusChip("OK", Tone.Good)
+                }
             }
-            when {
-                status == null -> StatusChip("Setup", Tone.Neutral)
-                failed.isNotEmpty() -> StatusChip("Check", Tone.Attention)
-                silent -> StatusChip("Offline", Tone.Neutral)
-                else -> StatusChip("OK", Tone.Good)
+            if (status != null) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(formatDuration(status.usedTodayMs), style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "today",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
             }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(
+                line,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -296,6 +310,7 @@ fun ParentSettingsScreen(
         first = {
             item { SectionHeader("This phone") }
             item { NotificationsCard(settings = push, demo = demo, busy = busy, onChange = onSetPush) }
+            item { ThemeCard() }
         },
         second = {
             item { SectionHeader("Parents") }
@@ -340,7 +355,7 @@ fun ParentSettingsScreen(
                     OutlinedButton(
                         onClick = onInviteParent,
                         enabled = !busy,
-                        shape = MaterialTheme.shapes.small,
+                        shape = PillShape,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -418,7 +433,7 @@ fun AddChildScreen(
                     onValueChange = { childName = it },
                     label = { Text("Child's name") },
                     singleLine = true,
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
@@ -437,7 +452,7 @@ fun AddChildScreen(
                         )
                     },
                     enabled = !busy,
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Scan the QR code") }
                 AppCard {
@@ -447,7 +462,7 @@ fun AddChildScreen(
                         OutlinedButton(
                             onClick = { onPair(code, childName) },
                             enabled = !busy && PairingCodes.isWellFormed(code) && childName.isNotBlank(),
-                            shape = MaterialTheme.shapes.small,
+                            shape = PillShape,
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Pair") }
                     }
@@ -507,7 +522,7 @@ fun PairingCodeScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(onClick = onDone, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onDone, shape = PillShape, modifier = Modifier.fillMaxWidth()) {
                     Text("Done")
                 }
             }
@@ -517,3 +532,30 @@ fun PairingCodeScreen(
 
 /** "1 child", "2 children". */
 private fun count(n: Int, one: String, many: String): String = "$n ${if (n == 1) one else many}"
+
+/** Light, dark, or whatever the phone itself is set to. Kept on this phone only. */
+@Composable
+private fun ThemeCard() {
+    val context = LocalContext.current
+    AppCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Theme", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { mode ->
+                    val on = ThemeSettings.mode == mode
+                    Surface(
+                        onClick = { ThemeSettings.set(context, mode) },
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = PillShape,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(mode.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

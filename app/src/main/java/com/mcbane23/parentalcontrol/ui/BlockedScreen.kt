@@ -101,7 +101,7 @@ fun BlockedScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     val wide = Modifier.fillMaxWidth()
-                    val shape = MaterialTheme.shapes.small
+                    val shape = PillShape
                     if (onOpenNetwork != null) {
                         Button(onClick = onOpenNetwork, modifier = wide, shape = shape) {
                             Text("Open network settings")

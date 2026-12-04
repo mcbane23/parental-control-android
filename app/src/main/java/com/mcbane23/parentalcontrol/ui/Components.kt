@@ -1,6 +1,5 @@
 package com.mcbane23.parentalcontrol.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,10 +24,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Card
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,9 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-/** The mood of a small coloured element: fine, brand blue, needs a look, or plain. */
+/** The mood of a small coloured element: fine, brand violet, needs a look, or plain. */
 enum class Tone { Good, Accent, Attention, Neutral }
 
 @Composable
@@ -118,12 +115,7 @@ fun StatusChip(text: String, tone: Tone, modifier: Modifier = Modifier) {
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
     Row(modifier = modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text.uppercase(),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         trailing()
     }
 }
@@ -173,11 +165,14 @@ fun UsageRing(fraction: Float, modifier: Modifier = Modifier, size: Dp = 72.dp) 
             progress = { shown },
             modifier = Modifier.fillMaxSize(),
             color = if (shown >= 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            strokeWidth = 7.dp,
+            strokeWidth = 10.dp,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
             strokeCap = StrokeCap.Round,
         )
-        Text("${(shown * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "${(shown * 100).toInt()}%",
+            style = if (size >= 96.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -187,7 +182,7 @@ fun UsageBar(fraction: Float, modifier: Modifier = Modifier) {
     val shown = fraction.coerceIn(0f, 1f)
     LinearProgressIndicator(
         progress = { shown },
-        modifier = modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+        modifier = modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
         color = if (shown >= 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.surfaceVariant,
         strokeCap = StrokeCap.Butt,
@@ -196,7 +191,7 @@ fun UsageBar(fraction: Float, modifier: Modifier = Modifier) {
     )
 }
 
-/** A white (or dark) card with a thin outline. Pass [onClick] to make the whole card a button. */
+/** A white (or dark) round card without an outline. Pass [onClick] to make the whole card a button. */
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -205,25 +200,47 @@ fun AppCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = CardDefaults.outlinedCardColors(containerColor = containerColor)
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val colors = CardDefaults.cardColors(containerColor = containerColor)
+    val shape = MaterialTheme.shapes.large
     if (onClick != null) {
-        OutlinedCard(
+        Card(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
             enabled = enabled,
+            shape = shape,
             colors = colors,
-            border = border,
             content = content,
         )
     } else {
-        OutlinedCard(modifier = modifier.fillMaxWidth(), colors = colors, border = border, content = content)
+        Card(modifier = modifier.fillMaxWidth(), shape = shape, colors = colors, content = content)
+    }
+}
+
+/** A round button with one icon, on the card colour so it stands out from the ground. */
+@Composable
+fun RoundIconButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(44.dp),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
 /**
- * The navy band at the top of a main screen. It reaches up behind the status bar, so the
- * screen below must not add status bar padding of its own.
+ * The title at the top of a screen, straight on the ground colour. It keeps clear of the
+ * status bar itself, so the screen below must not add status bar padding of its own.
  */
 @Composable
 fun AppHeader(
@@ -232,34 +249,88 @@ fun AppHeader(
     onBack: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    Surface(color = AppColors.header, contentColor = AppColors.onHeader, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(start = if (onBack != null) 4.dp else 20.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-            }
-            Column(Modifier.weight(1f)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (onBack != null) {
+            RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = if (onBack != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
                 Text(
-                    title,
-                    style = if (onBack != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AppColors.onHeader.copy(alpha = 0.78f),
-                    )
+            }
+        }
+        trailing()
+    }
+}
+
+/** One entry of [PillTabs]. */
+data class PillTab(val icon: ImageVector, val label: String)
+
+/**
+ * The tabs at the bottom of a screen, as one floating pill. The chosen tab is filled and
+ * shows its name; the others show their icon only.
+ *
+ * @param selected the index of the chosen tab, or -1 when the screen shows none of them
+ */
+@Composable
+fun PillTabs(tabs: List<PillTab>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(8.dp).height(48.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val on = index == selected
+                    Surface(
+                        onClick = { onSelect(index) },
+                        modifier = Modifier.weight(if (on) 1.8f else 1f).fillMaxHeight(),
+                        shape = CircleShape,
+                        color = if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(tab.icon, contentDescription = if (on) null else tab.label, modifier = Modifier.size(22.dp))
+                            if (on) {
+                                Text(
+                                    tab.label,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            trailing()
         }
     }
 }
@@ -282,7 +353,7 @@ fun AdaptivePanes(
     footer: @Composable () -> Unit = {},
     paneKey: Any? = null,
 ) {
-    val gap = Arrangement.spacedBy(10.dp)
+    val gap = Arrangement.spacedBy(12.dp)
     val edges = PaddingValues(top = 12.dp, bottom = 24.dp)
     Column(Modifier.fillMaxSize()) {
         header()

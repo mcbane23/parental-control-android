@@ -253,7 +253,7 @@ fun ZonesScreen(
                                 fit++
                             },
                             enabled = !busy,
-                            shape = MaterialTheme.shapes.small,
+                            shape = PillShape,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -341,7 +341,7 @@ fun ZonesScreen(
                 Surface(
                     color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.align(Alignment.TopCenter).padding(8.dp),
                 ) {
                     Text(
@@ -362,7 +362,7 @@ fun ZonesScreen(
                             close()
                         },
                         enabled = !busy,
-                        shape = MaterialTheme.shapes.small,
+                        shape = PillShape,
                     ) { Text("Delete") }
                 }
                 Button(
@@ -371,7 +371,7 @@ fun ZonesScreen(
                         close()
                     },
                     enabled = !busy && drawn != null && drawn.name.isNotEmpty(),
-                    shape = MaterialTheme.shapes.small,
+                    shape = PillShape,
                     modifier = Modifier.weight(1f),
                 ) { Text("Save zone") }
             }

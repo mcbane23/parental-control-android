@@ -80,7 +80,10 @@ sealed interface Screen {
     data class ChildHome(val family: Family, val myUid: String) : Screen
 }
 
-/** The tabs at the bottom of a child's screen. */
+/**
+ * The parts of a child's screen. Four are tabs at the bottom: OVERVIEW ("Today"), APPS, LOCATION
+ * and NOTIFICATIONS ("Activity"). DEVICE is what is set once and opens from the gear at the top.
+ */
 enum class ChildTab { OVERVIEW, APPS, NOTIFICATIONS, LOCATION, DEVICE }
 
 data class UiState(
@@ -347,6 +350,19 @@ class AppViewModel(
             return
         }
         watchChild(home.family.id, child.uid, withReports = true)
+    }
+
+    /** From one child's screen straight to another child's, on the same tab. */
+    fun switchChild(child: Member) {
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return
+        if (detail.child.uid == child.uid) return
+        stopWatchingChild()
+        _state.update { it.copy(screen = detail.copy(child = child)) }
+        if (_state.value.demo) {
+            demoChildren.firstOrNull { it.member.uid == child.uid }?.let(::showDemoChild)
+            return
+        }
+        watchChild(detail.family.id, child.uid, withReports = true)
     }
 
     fun closeChild() {
