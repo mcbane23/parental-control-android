@@ -1,6 +1,9 @@
 package com.mcbane23.parentalcontrol.ui
 
 import android.app.Activity
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -43,6 +48,9 @@ import com.mcbane23.parentalcontrol.Screen
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.UsageHistory
 
+/** How soon the second back has to follow the first one to close the app. A short toast stays about this long. */
+private const val EXIT_BACK_WINDOW_MS = 2_000L
+
 @Composable
 fun AppRoot(viewModel: AppViewModel, activity: Activity) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -52,6 +60,25 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
         state.error?.let {
             snackbar.showSnackbar(it)
             viewModel.clearError()
+        }
+    }
+
+    // On the screens with nothing behind them, the first back only says how to leave and the
+    // second one closes the app. Screens further in have their own handlers, which are set up
+    // later and so are asked first.
+    val root = when (state.screen) {
+        is Screen.ParentHome -> !state.addingChild
+        is Screen.ChildHome, Screen.Welcome, Screen.ParentSetup, Screen.Loading, Screen.FirebaseMissing -> true
+        else -> false
+    }
+    var lastBackMillis by remember { mutableLongStateOf(0L) }
+    BackHandler(enabled = root) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBackMillis < EXIT_BACK_WINDOW_MS) {
+            activity.finish()
+        } else {
+            lastBackMillis = now
+            Toast.makeText(activity, "Press back again to exit", Toast.LENGTH_SHORT).show()
         }
     }
 
