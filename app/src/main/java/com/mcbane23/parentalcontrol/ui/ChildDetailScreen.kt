@@ -144,15 +144,22 @@ fun ChildDetailScreen(
     onRename: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    // Back leaves a tab for the overview first; only from the overview does it leave the child.
-    // The arrow in the header always goes straight to the home screen.
-    BackHandler {
-        if (tab != ChildTab.OVERVIEW) onSelectTab(ChildTab.OVERVIEW) else onBack()
-    }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var notificationFilter by rememberSaveable { mutableStateOf<String?>(null) }
     val shownNotifications = NotificationLog.visible(notifications, notificationSettings.muted)
+    // Back undoes one thing at a time: a search or a filter on the tab first, then the tab
+    // itself for the overview, and only from the overview does it leave the child.
+    val filtering = notificationFilter?.let { wanted -> shownNotifications.any { it.packageName == wanted } } == true
+    val goBack: () -> Unit = {
+        when {
+            tab == ChildTab.APPS && query.isNotEmpty() -> query = ""
+            tab == ChildTab.NOTIFICATIONS && filtering -> notificationFilter = null
+            tab != ChildTab.OVERVIEW -> onSelectTab(ChildTab.OVERVIEW)
+            else -> onBack()
+        }
+    }
+    BackHandler(onBack = goBack)
     val notificationApps = NotificationApps.list(
         notifications,
         notificationSettings.muted,
@@ -166,7 +173,8 @@ fun ChildDetailScreen(
                 title = child.name,
                 subtitle = status?.takeIf { it.lastSeenMillis > 0 }
                     ?.let { "Last report ${relativeTime(it.lastSeenMillis, System.currentTimeMillis())}" },
-                onBack = onBack,
+                // The arrow does what the back button does.
+                onBack = goBack,
                 trailing = {
                     if (canManage) {
                         IconButton(onClick = { editing = Editing.Name }) {

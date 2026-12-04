@@ -228,7 +228,8 @@ fun ChildPairingScreen(
     onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler(enabled = !busy, onBack = onBack)
+    // While the phone is busy pairing, back does nothing rather than leaving the app.
+    BackHandler { if (!busy) onBack() }
     ScreenColumn {
         ScreenIntro(
             icon = Icons.Filled.Phone,
