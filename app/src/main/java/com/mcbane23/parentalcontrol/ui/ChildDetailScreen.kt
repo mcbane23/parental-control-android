@@ -125,7 +125,11 @@ fun ChildDetailScreen(
     onRename: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
+    // Back leaves a tab for the overview first; only from the overview does it leave the child.
+    // The arrow in the header always goes straight to the home screen.
+    BackHandler {
+        if (tab != ChildTab.OVERVIEW) onSelectTab(ChildTab.OVERVIEW) else onBack()
+    }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val here = location?.let { Zones.at(zones, it.latitude, it.longitude) }
