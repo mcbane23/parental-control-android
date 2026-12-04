@@ -211,8 +211,8 @@ class AlertWatchService : Service() {
 
     private fun buildNotification(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Watching for alerts", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Stays visible while this phone watches the children's phones"
+            NotificationChannel(CHANNEL_ID, "Background service", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Stays visible while the app runs in the background"
             },
         )
         val open = PendingIntent.getActivity(
@@ -224,8 +224,8 @@ class AlertWatchService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(this, R.color.notification))
-            .setContentTitle("Watching for alerts")
-            .setContentText("You are told when something happens on your children's phones.")
+            .setContentTitle(getString(R.string.service_notification_title, getString(R.string.app_name)))
+            .setContentText(getString(R.string.service_notification_text))
             .setOngoing(true)
             .setContentIntent(open)
             .build()

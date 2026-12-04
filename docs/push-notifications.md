@@ -12,9 +12,9 @@ child's phone reports an alert.
 
 What to expect:
 
-- A small permanent notification, "Watching for alerts", stays in the status bar while this
+- A small permanent notification, "Parental Control is active", stays in the status bar while this
   is on. Android requires it for an app that keeps running. You can hide it: long-press it
-  and switch off the category **Watching for alerts**. The alerts themselves use another
+  and switch off the category **Background service**. The alerts themselves use another
   category and stay visible.
 - When the parent's phone lies unused for a long time, Android may pause its network to save
   battery, and an alert then shows up when the phone is picked up. To avoid that, on the
@@ -137,7 +137,7 @@ Control**. The PIN pad appears, and within a few seconds the parent's phone show
 
 - On the parent's phone, check that Android allows notifications for Parental Control, and
   that the **Alerts** category is not silenced.
-- Check that "Watching for alerts" is shown in the status bar (unless you hid it). If not,
+- Check that "Parental Control is active" is shown in the status bar (unless you hid it). If not,
   open the app once.
 - Set the app's battery use to **Unrestricted**, see above.
 - With server push: **Build > Functions > Logs** in the Firebase console shows each run and
