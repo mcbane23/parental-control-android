@@ -46,11 +46,20 @@ object PushNotifications {
         val channel = NotificationChannel(CHANNEL_ID, "Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "When a child's phone is cut off or its protection is tampered with"
         }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        // Its own channel, so its sound can be changed or silenced in Android apart from the alerts.
+        val child = NotificationChannel(CHILD_CHANNEL_ID, "Children's notifications", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "What arrives on a child's phone, when you switched that on"
+        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(child)
     }
 
+    /** For the notifications a child phone received and this phone passes on. */
+    const val CHILD_CHANNEL_ID = "child_notifications"
+
     /** @param tag a newer notification with the same tag replaces the older one */
-    fun show(context: Context, title: String, body: String, tag: String?) {
+    fun show(context: Context, title: String, body: String, tag: String?, channelId: String = CHANNEL_ID) {
         ensureChannel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
@@ -60,13 +69,13 @@ object PushNotifications {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.notification))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (channelId == CHANNEL_ID) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()

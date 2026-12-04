@@ -59,12 +59,12 @@
 
   <section>
     <h2>In short</h2>
-    <p>This policy covers the Android app <strong>Parental Control</strong> (package <code>com.bane23.parentalcontrol</code>), available on Google Play. Last updated: 3 December 2026.</p>
+    <p>This policy covers the Android app <strong>Parental Control</strong> (package <code>com.bane23.parentalcontrol</code>), available on Google Play. Last updated: 4 December 2026.</p>
     <ul>
       <li>The app is a parental control tool. A parent installs it on their own phone and on their child's device, and it then sends information about the child's device to the parents of that family.</li>
-      <li>That information is: which apps are installed and how long each is used, the device's location (also when the app is closed or not in use), the device's protection status, and alerts.</li>
+      <li>That information is: which apps are installed and how long each is used, the device's location (also when the app is closed or not in use), the device's protection status, and alerts. If a parent switches on notification access on the child's device, also the notifications that arrive there (app, title and text).</li>
       <li>Only the members of the family can see it. We do not sell it, do not use it for advertising, and the app contains no ads and no analytics.</li>
-      <li>The app does not read messages, contacts, photos, browsing history, or what is typed or shown inside other apps.</li>
+      <li>The app does not read contacts, photos, browsing history, or what is typed or shown inside other apps. It sees a message only as far as the message appears in a notification on the child's device, and only if a parent has switched that on.</li>
       <li>Everything can be deleted at any time, see <a href="../delete-account/">Delete your account and data</a>.</li>
     </ul>
   </section>
@@ -93,11 +93,12 @@
       <li><strong>Location:</strong> the device's latest position with its time and accuracy, and the battery level at that moment. The position is read about every two minutes while the device is awake and online, and when a parent asks for it. <strong>This happens in the background, also when the app is closed or not in use.</strong> Only the latest position is stored; no history of places is kept. Entering or leaving a zone that a parent has drawn is recorded as an alert with the zone's name.</li>
       <li><strong>Device status:</strong> the name the parent gave the device, when it last reported, the total time used today, whether mobile data and the Location switch are on, and whether the permissions the app depends on are still granted.</li>
       <li><strong>Alerts:</strong> a short list of events with their time, such as mobile data switched off or on again, protection switched off, a protected settings screen opened, a wrong or correct parent PIN, a zone entered or left, Location switched off.</li>
+      <li><strong>Notifications, only if a parent switches on notification access on the child device (optional):</strong> for each notification that arrives there, the name and package name of the app, the title and the text of the notification (shortened to about 240 characters) and the time. The text of a notification can contain part of a message or other personal content, including content written by other people. Pictures, attachments and the conversations inside the apps are not read. Notifications from apps that a parent has switched off in the app are not collected, and what was already collected from such an app is removed. The child device itself shows that this is switched on.</li>
       <li><strong>An anonymous internal ID</strong> for the device, created by the sign-in service. It is not linked to a Google account, a phone number or an advertising ID.</li>
     </ul>
 
     <h3>What we do not collect</h3>
-    <p>No messages, call logs, contacts, photos, files, microphone or camera data, browsing history, search terms, keystrokes, screen contents of other apps, advertising ID, or payment details.</p>
+    <p>No call logs, contacts, photos, files, no messages other than what a notification shows when notification access is switched on (see above), microphone or camera data, browsing history, search terms, keystrokes, screen contents of other apps, advertising ID, or payment details.</p>
   </section>
 
   <section>
@@ -108,6 +109,7 @@
       <li><strong>Usage access.</strong> Used to read how long each app was used, to apply the limits and to show the usage to parents.</li>
       <li><strong>Location, including "Allow all the time" (background location).</strong> Used to show parents where the device is and to raise zone alerts, also when the app is closed. A permanent notification is shown while this runs.</li>
       <li><strong>Device admin app.</strong> Used only so that the app cannot be uninstalled without the parent PIN. The app asks for no device admin powers: it cannot wipe the device, lock it, change its password or read anything through this.</li>
+      <li><strong>Notification access (optional).</strong> Used to pass the notifications that arrive on the child device on to the parents of the family: app, title, text and time. The app does not dismiss, answer or change notifications. Without this permission nothing about notifications is collected, and everything else works the same.</li>
       <li><strong>List of installed apps.</strong> Limited to apps that appear in the launcher, so parents can pick apps to limit or block.</li>
       <li><strong>Notifications, network state, start after reboot.</strong> Used to show the app's own notifications, to tell Wi-Fi from mobile data, and to keep the protection running after a restart.</li>
     </ul>
@@ -141,6 +143,7 @@
       <li>App usage: today and up to 35 earlier days; older days are removed automatically.</li>
       <li>Location: only the latest position, replaced by each new one.</li>
       <li>Alerts: a short list of the most recent ones; older ones drop off.</li>
+      <li>Notifications from the child device: the latest 200; older ones drop off, and those of an app are removed when a parent switches that app off.</li>
       <li>Pairing codes: they stop working within 20 minutes.</li>
       <li>Everything else: until you delete it or delete the family.</li>
     </ul>
@@ -173,20 +176,21 @@
 
   <section id="sr" lang="sr">
     <h2>Politika privatnosti</h2>
-    <p>Ovo je kraća verzija na srpskom. Važi za Android aplikaciju <strong>Parental Control</strong>, dostupnu na Google Play. Poslednja izmena: 3. decembar 2026. U slučaju razlike važi engleski tekst iznad.</p>
+    <p>Ovo je kraća verzija na srpskom. Važi za Android aplikaciju <strong>Parental Control</strong>, dostupnu na Google Play. Poslednja izmena: 4. decembar 2026. U slučaju razlike važi engleski tekst iznad.</p>
     <h3>Čemu služi</h3>
     <p>Aplikacija je alat za roditeljsku kontrolu. Roditelj je postavlja na svoj telefon i na uređaj svog deteta, uz znanje deteta. Aplikacija nije skrivena. Dete ne pravi nalog i ne unosi lične podatke; uređaj se povezuje sa porodicom kratkim kodom koji pravi roditelj. Nije namenjena praćenju drugih odraslih osoba.</p>
     <h3>Šta se prikuplja</h3>
     <ul>
       <li><strong>Roditelj:</strong> podaci Google prijave (ime, email adresa, link ka profilnoj slici, interni ID), ime porodice i ime člana, podešavanja (limiti, blokirane aplikacije, grupe, zone, zaštićeni oblik roditeljskog PIN-a) i podešavanja obaveštenja.</li>
-      <li><strong>Dečji uređaj:</strong> instalirane aplikacije i vreme korišćenja (danas i do 35 dana unazad), poslednja lokacija sa vremenom, tačnošću i nivoom baterije, status uređaja i zaštite, i upozorenja. <strong>Lokacija se čita u pozadini, i kada je aplikacija zatvorena ili se ne koristi.</strong> Čuva se samo poslednja pozicija, bez istorije kretanja.</li>
-      <li><strong>Ne prikuplja se:</strong> poruke, pozivi, kontakti, slike, istorija pregledanja, ono što se kuca ili prikazuje u drugim aplikacijama, reklamni ID.</li>
+      <li><strong>Dečji uređaj:</strong> instalirane aplikacije i vreme korišćenja (danas i do 35 dana unazad), poslednja lokacija sa vremenom, tačnošću i nivoom baterije, status uređaja i zaštite, i upozorenja. Ako roditelj na dečjem uređaju uključi pristup obaveštenjima (opciono), i obaveštenja koja tamo stižu: aplikacija, naslov, tekst i vreme, poslednjih 200, bez aplikacija koje je roditelj isključio. <strong>Lokacija se čita u pozadini, i kada je aplikacija zatvorena ili se ne koristi.</strong> Čuva se samo poslednja pozicija, bez istorije kretanja.</li>
+      <li><strong>Ne prikuplja se:</strong> poruke (osim onoga što se vidi u obaveštenju, kada je pristup obaveštenjima uključen), pozivi, kontakti, slike, istorija pregledanja, ono što se kuca ili prikazuje u drugim aplikacijama, reklamni ID.</li>
     </ul>
     <h3>Dozvole na dečjem uređaju</h3>
     <ul>
       <li><strong>Pristupačnost (Accessibility):</strong> da aplikacija vidi koja je aplikacija otvorena i prekrije je kada je blokirana ili je vreme isteklo, i da traži roditeljski PIN na ekranima podešavanja kojima bi se zaštita uklonila. Ne čita sadržaj drugih aplikacija.</li>
       <li><strong>Pristup korišćenju (Usage access):</strong> za vreme korišćenja aplikacija.</li>
       <li><strong>Lokacija, uključujući „Dozvoli uvek":</strong> za prikaz lokacije roditeljima i upozorenja o zonama.</li>
+      <li><strong>Pristup obaveštenjima (opciono):</strong> da roditelji vide obaveštenja koja stižu na dečji uređaj. Aplikacija ih ne briše i ne menja.</li>
       <li><strong>Administrator uređaja:</strong> samo da aplikacija ne može da se deinstalira bez roditeljskog PIN-a; ne koristi nijedno drugo ovlašćenje.</li>
     </ul>
     <h3>Korišćenje, čuvanje i deljenje</h3>

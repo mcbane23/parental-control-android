@@ -47,8 +47,16 @@ Step 3 has started:
 - The child phone records alerts (zones, cut off, protection switched off, wrong PIN) and
   parents see them on the child's page.
 
+- The child's notifications: once a parent has switched on notification access on the child
+  phone (an optional setup step), a notification listener (`NotificationWatchService`) notes
+  the app, title and text of what arrives and keeps the latest 200 in `reports/notifications`.
+  Parents read them on the child's "Notifs" tab and switch off the apps they are not
+  interested in (`settings/notifications`); those are then not collected at all. Both
+  documents fall under the existing security rules.
+
 - Notifications: a parent can switch on notifications on their own phone, for the alerts
-  above and, separately, for a child phone that has not reported for an hour. The parent's
+  above, separately for a child phone that has not reported for an hour, and for the
+  notifications the children receive ("Notify this phone"). The parent's
   phone watches the family's data itself with a foreground service (`AlertWatchService`),
   so nothing runs on a server. The other way, two Cloud Functions in `functions/` that send
   them through Firebase Cloud Messaging, is complete but parked, because it needs the

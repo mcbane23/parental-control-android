@@ -48,6 +48,84 @@ fun NotificationsCard(
     onChange: (PushSettings) -> Unit,
 ) {
     val context = LocalContext.current
+    val changer = rememberPushChanger(demo, onChange)
+    val allowed = changer.allowed
+    val refused = changer.refused
+    val change = changer.change
+
+    AppCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardHeader(Icons.Filled.Notifications, "Notifications") {
+                StatusChip(if (settings.enabled) "On" else "Off", if (settings.enabled) Tone.Good else Tone.Neutral)
+            }
+            SwitchRow(
+                title = "Alerts from the children's phones",
+                body = "When a phone enters or leaves a zone, is cut off from mobile data, when its " +
+                    "protection is switched off and when the parent PIN is tried or used.",
+                checked = settings.alerts,
+                enabled = !busy,
+                onChange = { change(settings.copy(alerts = it)) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SwitchRow(
+                title = "Phone not reachable",
+                body = "When nothing was heard from a child's phone for an hour. A phone that is " +
+                    "switched off, without signal or asleep overnight can cause this too.",
+                checked = settings.unreachable,
+                enabled = !busy,
+                onChange = { change(settings.copy(unreachable = it)) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SwitchRow(
+                title = "Notifications the children receive",
+                body = "Every notification that arrives on a child's phone is shown on this phone " +
+                    "too, except from the apps you switched off on the child's Notifs tab.",
+                checked = settings.childNotifications,
+                enabled = !busy,
+                onChange = { change(settings.copy(childNotifications = it)) },
+            )
+            if (settings.enabled) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    "This phone watches for alerts itself, so Parental Control keeps a small " +
+                        "notification in the status bar. If alerts arrive late, set the app's " +
+                        "battery use to Unrestricted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!demo) {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                        .setData(Uri.fromParts("package", context.packageName, null)),
+                                )
+                            }
+                        },
+                    ) { Text("Open app settings") }
+                }
+            }
+            if (!allowed && (settings.enabled || refused)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NotAllowedNote()
+            }
+        }
+    }
+}
+
+/** What changes the switches, after asking Android for its notification permission where needed. */
+private class PushChanger(
+    /** Whether Android lets the app show notifications on this phone. */
+    val allowed: Boolean,
+    /** The person was asked and said no, or cannot be asked again. */
+    val refused: Boolean,
+    val change: (PushSettings) -> Unit,
+)
+
+@Composable
+private fun rememberPushChanger(demo: Boolean, onChange: (PushSettings) -> Unit): PushChanger {
+    val context = LocalContext.current
     // Re-read Android's notification setting when coming back, for example from Settings.
     var checks by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -81,69 +159,51 @@ fun NotificationsCard(
         }
     }
 
+    return PushChanger(allowed, refused) { change(it) }
+}
+
+@Composable
+private fun NotAllowedNote() {
+    val context = LocalContext.current
+    Text(
+        "Android does not let Parental Control show notifications on this phone. " +
+            "Allow them in the settings, then switch them on here.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+    )
+    OutlinedButton(
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            }
+        },
+        shape = MaterialTheme.shapes.small,
+    ) { Text("Open notification settings") }
+}
+
+/**
+ * The same switch as "Notifications the children receive" in the settings, on the child's
+ * Notifs tab, where a parent decides from day to day whether to be told at once.
+ */
+@Composable
+fun NotifyThisPhoneCard(settings: PushSettings, demo: Boolean, busy: Boolean, onChange: (PushSettings) -> Unit) {
+    val changer = rememberPushChanger(demo, onChange)
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CardHeader(Icons.Filled.Notifications, "Notifications") {
-                StatusChip(if (settings.enabled) "On" else "Off", if (settings.enabled) Tone.Good else Tone.Neutral)
-            }
             SwitchRow(
-                title = "Alerts from the children's phones",
-                body = "When a phone enters or leaves a zone, is cut off from mobile data, when its " +
-                    "protection is switched off and when the parent PIN is tried or used.",
-                checked = settings.alerts,
+                title = "Notify this phone",
+                body = "Show a notification on this phone whenever one arrives on a child's phone. " +
+                    "It counts for all your children. Apps you switched off stay quiet.",
+                checked = settings.childNotifications,
                 enabled = !busy,
-                onChange = { change(settings.copy(alerts = it)) },
+                onChange = { changer.change(settings.copy(childNotifications = it)) },
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SwitchRow(
-                title = "Phone not reachable",
-                body = "When nothing was heard from a child's phone for an hour. A phone that is " +
-                    "switched off, without signal or asleep overnight can cause this too.",
-                checked = settings.unreachable,
-                enabled = !busy,
-                onChange = { change(settings.copy(unreachable = it)) },
-            )
-            if (settings.enabled) {
+            if (!changer.allowed && (settings.childNotifications || changer.refused)) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    "This phone watches for alerts itself, so Parental Control keeps a small " +
-                        "notification in the status bar. If alerts arrive late, set the app's " +
-                        "battery use to Unrestricted.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!demo) {
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                        .setData(Uri.fromParts("package", context.packageName, null)),
-                                )
-                            }
-                        },
-                    ) { Text("Open app settings") }
-                }
-            }
-            if (!allowed && (settings.enabled || refused)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    "Android does not let Parental Control show notifications on this phone. " +
-                        "Allow them in the settings, then switch them on here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                            )
-                        }
-                    },
-                    shape = MaterialTheme.shapes.small,
-                ) { Text("Open notification settings") }
+                NotAllowedNote()
             }
         }
     }

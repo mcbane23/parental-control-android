@@ -18,6 +18,8 @@ data class WatchConfig(
     val settings: PushSettings,
     /** When notifications were switched on. Older alerts are not shown. */
     val sinceMillis: Long,
+    /** When [PushSettings.childNotifications] was switched on. Older ones are not shown. */
+    val notificationsSinceMillis: Long = sinceMillis,
 )
 
 /**
@@ -45,13 +47,18 @@ class PushRepository(
 
     /** Stores the choice and starts or stops what delivers the notifications. */
     suspend fun save(familyId: String, uid: String, settings: PushSettings) {
-        val wasEnabled = this.settings(uid).enabled
+        val before = this.settings(uid)
+        val wasEnabled = before.enabled
         val edit = prefs.edit()
             .putString(KEY_FAMILY, familyId)
             .putString(KEY_UID, uid)
             .putBoolean(KEY_ALERTS, settings.alerts)
             .putBoolean(KEY_UNREACHABLE, settings.unreachable)
+            .putBoolean(KEY_CHILD_NOTIFICATIONS, settings.childNotifications)
         if (settings.enabled && !wasEnabled) edit.putLong(KEY_SINCE, System.currentTimeMillis())
+        if (settings.childNotifications && !before.childNotifications) {
+            edit.putLong(KEY_NOTIFICATIONS_SINCE, System.currentTimeMillis())
+        }
         edit.apply()
 
         if (SERVER_PUSH) {
@@ -59,15 +66,16 @@ class PushRepository(
             val tokens = tokens(db, familyId)
             val old = prefs.getString(KEY_TOKEN, null)
             if (old != null && old != token) runCatching { tokens.document(old).delete().await() }
-            if (settings.enabled) {
+            // The server only knows the two kinds of alerts; the children's own notifications
+            // are always watched for by this phone.
+            if (settings.alerts || settings.unreachable) {
                 tokens.document(token).set(fields(uid, settings)).await()
             } else {
                 tokens.document(token).delete().await()
             }
             prefs.edit().putString(KEY_TOKEN, token).apply()
-        } else {
-            AlertWatchService.sync(appContext)
         }
+        AlertWatchService.sync(appContext)
     }
 
     /** Before signing out: this phone stops receiving the family's notifications. */
@@ -90,16 +98,26 @@ class PushRepository(
         private const val KEY_ALERTS = "alerts"
         private const val KEY_UNREACHABLE = "unreachable"
         private const val KEY_SINCE = "since"
+        private const val KEY_CHILD_NOTIFICATIONS = "childNotifications"
+        private const val KEY_NOTIFICATIONS_SINCE = "notificationsSince"
 
         /** What to watch on this phone, or null when it should not watch at all. */
         fun watchConfig(context: Context): WatchConfig? {
-            if (SERVER_PUSH) return null
             val prefs = prefs(context)
             val family = prefs.getString(KEY_FAMILY, null) ?: return null
             val uid = prefs.getString(KEY_UID, null) ?: return null
-            val settings = readSettings(prefs)
+            val chosen = readSettings(prefs)
+            // With server push only the children's own notifications are left to watch for here.
+            val settings = if (SERVER_PUSH) chosen.copy(alerts = false, unreachable = false) else chosen
             if (!settings.enabled) return null
-            return WatchConfig(family, uid, settings, prefs.getLong(KEY_SINCE, System.currentTimeMillis()))
+            val now = System.currentTimeMillis()
+            return WatchConfig(
+                familyId = family,
+                uid = uid,
+                settings = settings,
+                sinceMillis = prefs.getLong(KEY_SINCE, now),
+                notificationsSinceMillis = prefs.getLong(KEY_NOTIFICATIONS_SINCE, now),
+            )
         }
 
         /**
@@ -130,6 +148,7 @@ class PushRepository(
         private fun readSettings(prefs: SharedPreferences) = PushSettings(
             alerts = prefs.getBoolean(KEY_ALERTS, false),
             unreachable = prefs.getBoolean(KEY_UNREACHABLE, false),
+            childNotifications = prefs.getBoolean(KEY_CHILD_NOTIFICATIONS, false),
         )
 
         private fun tokens(db: FirebaseFirestore, familyId: String): CollectionReference =

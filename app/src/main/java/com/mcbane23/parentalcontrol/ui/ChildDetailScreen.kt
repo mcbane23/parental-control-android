@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
@@ -60,6 +61,7 @@ import com.mcbane23.parentalcontrol.data.AppGroups
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
+import com.mcbane23.parentalcontrol.data.ChildNotification
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.DeviceCheck
@@ -67,6 +69,10 @@ import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.DeviceStatus
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.Members
+import com.mcbane23.parentalcontrol.data.NotificationApps
+import com.mcbane23.parentalcontrol.data.NotificationLog
+import com.mcbane23.parentalcontrol.data.NotificationSettings
+import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.RuleEngine
 import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
@@ -84,11 +90,15 @@ private sealed interface Editing {
     /** Ticking the apps of one group; [group] as [RuleEngine.groupOf] returns it. */
     data class GroupApps(val group: String?) : Editing
     data object Name : Editing
+    /** The switches for the notifications of each app. */
+    data object AppSwitches : Editing
+    data class Notification(val item: ChildNotification) : Editing
 }
 
 /**
- * One child phone, for a parent, on four tabs: an overview to look at, the apps with their
- * groups and limits, the map with its zones, and the things that are set once for the device.
+ * One child phone, for a parent, on five tabs: an overview to look at, the apps with their
+ * groups and limits, the notifications the phone received, the map with its zones, and the
+ * things that are set once for the device.
  */
 @Composable
 fun ChildDetailScreen(
@@ -121,6 +131,15 @@ fun ChildDetailScreen(
     zones: List<Zone>,
     /** With a zone's id to change that zone, with an empty text for a new one, with null for all on the map. */
     onOpenZones: (String?) -> Unit,
+    /** What arrived on the child phone, newest first, and the apps switched off for it. */
+    notifications: List<ChildNotification>,
+    notificationSettings: NotificationSettings,
+    /** Package name, and true to switch its notifications off. */
+    onSetNotificationsMuted: (String, Boolean) -> Unit,
+    /** This phone's own notification switches, for "Notify this phone". */
+    push: PushSettings,
+    demo: Boolean,
+    onSetPush: (PushSettings) -> Unit,
     /** The new name for this child phone. */
     onRename: (String) -> Unit,
     onBack: () -> Unit,
@@ -128,6 +147,13 @@ fun ChildDetailScreen(
     BackHandler(onBack = onBack)
     var editing by remember { mutableStateOf<Editing?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var notificationFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    val shownNotifications = NotificationLog.visible(notifications, notificationSettings.muted)
+    val notificationApps = NotificationApps.list(
+        notifications,
+        notificationSettings.muted,
+        apps.associate { it.packageName to it.label },
+    )
     val here = location?.let { Zones.at(zones, it.latitude, it.longitude) }
 
     AdaptivePanes(
@@ -179,6 +205,17 @@ fun ChildDetailScreen(
                         onEditApp = { editing = Editing.App(it) },
                     )
                 }
+                ChildTab.NOTIFICATIONS -> notificationControls(
+                    childName = child.name,
+                    accessOn = status?.notificationAccess != false,
+                    apps = notificationApps,
+                    canManage = canManage,
+                    push = push,
+                    demo = demo,
+                    busy = busy,
+                    onSetPush = onSetPush,
+                    onChooseApps = { editing = Editing.AppSwitches },
+                )
                 ChildTab.LOCATION -> {
                     item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones) }
                 }
@@ -250,6 +287,12 @@ fun ChildDetailScreen(
                         }
                     }
                 }
+                ChildTab.NOTIFICATIONS -> notificationList(
+                    notifications = shownNotifications,
+                    filter = notificationFilter,
+                    onFilter = { notificationFilter = it },
+                    onOpen = { editing = Editing.Notification(it) },
+                )
                 ChildTab.LOCATION -> {
                     item {
                         SectionHeader("Zones") {
@@ -307,6 +350,24 @@ fun ChildDetailScreen(
                 editing = null
             },
         )
+        Editing.AppSwitches -> NotificationAppsDialog(
+            apps = notificationApps,
+            busy = busy,
+            onSetMuted = onSetNotificationsMuted,
+            onDismiss = { editing = null },
+        )
+        is Editing.Notification -> NotificationDialog(
+            item = target.item,
+            onMute = if (canManage) {
+                {
+                    onSetNotificationsMuted(target.item.packageName, true)
+                    editing = null
+                }
+            } else {
+                null
+            },
+            onDismiss = { editing = null },
+        )
         Editing.DefaultLimit -> LimitDialog(
             title = "$DEFAULT_GROUP_NAME limit",
             current = rules.dailyLimitMinutes,
@@ -353,7 +414,7 @@ fun ChildDetailScreen(
     }
 }
 
-/** The four tabs at the bottom of a child's screen. */
+/** The five tabs at the bottom of a child's screen. */
 @Composable
 private fun ChildTabs(selected: ChildTab, onSelect: (ChildTab) -> Unit) {
     Column {
@@ -379,6 +440,8 @@ private fun ChildTabs(selected: ChildTab, onSelect: (ChildTab) -> Unit) {
 private fun ChildTab.look(): Pair<ImageVector, String> = when (this) {
     ChildTab.OVERVIEW -> Icons.Filled.Home to "Overview"
     ChildTab.APPS -> Icons.Filled.Menu to "Apps"
+    // Short, so that five labels fit next to each other on a narrow phone.
+    ChildTab.NOTIFICATIONS -> Icons.Filled.Notifications to "Notifs"
     ChildTab.LOCATION -> Icons.Filled.LocationOn to "Location"
     ChildTab.DEVICE -> Icons.Filled.Settings to "Device"
 }
@@ -744,6 +807,14 @@ private fun PermissionsCard(status: DeviceStatus?) {
                         Text(check.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         StatusChip(if (on) "On" else "Off", if (on) Tone.Good else Tone.Attention)
                     }
+                }
+                // Not needed for the rules or the protection, so it is not one of the checks.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Notification access", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    StatusChip(
+                        if (status.notificationAccess) "On" else "Off",
+                        if (status.notificationAccess) Tone.Good else Tone.Neutral,
+                    )
                 }
                 Text(
                     "These are switched on from the child's phone, by opening Parental Control there.",

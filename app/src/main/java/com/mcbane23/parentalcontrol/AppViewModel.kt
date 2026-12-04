@@ -11,6 +11,7 @@ import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
+import com.mcbane23.parentalcontrol.data.ChildNotification
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.ChildSummary
 import com.mcbane23.parentalcontrol.data.DayUsage
@@ -23,6 +24,7 @@ import com.mcbane23.parentalcontrol.data.FamilyRepository
 import com.mcbane23.parentalcontrol.data.GoogleSignIn
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.Members
+import com.mcbane23.parentalcontrol.data.NotificationSettings
 import com.mcbane23.parentalcontrol.data.PairingCode
 import com.mcbane23.parentalcontrol.data.PairingCodes
 import com.mcbane23.parentalcontrol.data.PushRepository
@@ -79,7 +81,7 @@ sealed interface Screen {
 }
 
 /** The tabs at the bottom of a child's screen. */
-enum class ChildTab { OVERVIEW, APPS, LOCATION, DEVICE }
+enum class ChildTab { OVERVIEW, APPS, NOTIFICATIONS, LOCATION, DEVICE }
 
 data class UiState(
     val screen: Screen = Screen.Loading,
@@ -110,6 +112,9 @@ data class UiState(
     val childLocation: ChildLocation? = null,
     val childAlerts: List<Alert> = emptyList(),
     val childZones: List<Zone> = emptyList(),
+    /** What arrived on the child phone, newest first, and the apps switched off for it. */
+    val childNotifications: List<ChildNotification> = emptyList(),
+    val childNotificationSettings: NotificationSettings = NotificationSettings(),
 )
 
 class AppViewModel(
@@ -311,7 +316,10 @@ class AppViewModel(
             _state.update { it.copy(push = settings) }
             return@launchAction
         }
-        val (family, myUid) = parentOnScreen() ?: return@launchAction
+        // Also from a child's screen, where the switch for the child's notifications is.
+        val (family, myUid) = parentOnScreen()
+            ?: (_state.value.screen as? Screen.ChildDetail)?.let { it.family to it.myUid }
+            ?: return@launchAction
         checkNotNull(push) { "Firebase is not set up." }.save(family.id, myUid, settings)
         _state.update { it.copy(push = settings) }
     }
@@ -413,6 +421,15 @@ class AppViewModel(
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
         val members = _state.value.childRules.apps.filterValues { it.group == groupId }.keys
         requireDevices().deleteGroup(detail.family.id, detail.child.uid, groupId, members)
+    }
+
+    /** Switches the notifications of one app on the child phone off, or on again. */
+    fun setNotificationsMuted(packageName: String, muted: Boolean) = launchAction {
+        if (updateDemoChild { it.copy(mutedNotifications = Demo.withMuted(it.mutedNotifications, packageName, muted)) }) {
+            return@launchAction
+        }
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        requireDevices().setNotificationsMuted(detail.family.id, detail.child.uid, packageName, muted)
     }
 
     fun setRequireMobileData(required: Boolean) = launchAction {
@@ -648,6 +665,16 @@ class AppViewModel(
                         .collect { zones -> _state.update { it.copy(childZones = zones) } }
                 }
                 launch {
+                    devices.notifications(familyId, childUid)
+                        .catch { e -> _state.update { it.copy(error = e.message) } }
+                        .collect { list -> _state.update { it.copy(childNotifications = list) } }
+                }
+                launch {
+                    devices.notificationSettings(familyId, childUid)
+                        .catch { e -> _state.update { it.copy(error = e.message) } }
+                        .collect { settings -> _state.update { it.copy(childNotificationSettings = settings) } }
+                }
+                launch {
                     devices.usage(familyId, childUid)
                         .catch { e -> _state.update { it.copy(error = e.message) } }
                         .collect { usage -> _state.update { it.copy(childUsage = usage) } }
@@ -684,7 +711,7 @@ class AppViewModel(
         removalJob = null
         childJob?.cancel()
         childJob = null
-        _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList()) }
+        _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings()) }
     }
 
     /**
@@ -724,6 +751,8 @@ class AppViewModel(
                 childLocation = child.location,
                 childAlerts = child.alerts,
                 childZones = child.zones,
+                childNotifications = child.notifications,
+                childNotificationSettings = NotificationSettings(child.mutedNotifications),
             )
         }
     }

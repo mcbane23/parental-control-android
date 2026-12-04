@@ -179,6 +179,12 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onDeleteGroup = viewModel::deleteGroup,
                         zones = state.childZones,
                         onOpenZones = viewModel::openZones,
+                        notifications = state.childNotifications,
+                        notificationSettings = state.childNotificationSettings,
+                        onSetNotificationsMuted = viewModel::setNotificationsMuted,
+                        push = state.push,
+                        demo = state.demo,
+                        onSetPush = viewModel::setPushSettings,
                         onRename = viewModel::renameChild,
                         onBack = viewModel::closeChild,
                     )

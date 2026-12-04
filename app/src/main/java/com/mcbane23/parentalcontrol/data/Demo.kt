@@ -14,6 +14,10 @@ data class DemoChild(
     val zones: List<Zone> = emptyList(),
     /** Usage per day, oldest first and ending with today. */
     val history: List<DayUsage> = emptyList(),
+    /** What arrived on the phone, newest first. */
+    val notifications: List<ChildNotification> = emptyList(),
+    /** The apps whose notifications a parent switched off. */
+    val mutedNotifications: Set<String> = emptySet(),
 )
 
 /**
@@ -102,6 +106,16 @@ object Demo {
                 Zone("demo-zone-2", "School", 51.5008, -0.1770, 200),
                 Zone("demo-zone-3", "Park", 51.5079, -0.1657, 300),
             ),
+            notifications = listOf(
+                ChildNotification("com.whatsapp", "WhatsApp", "Emma", "Are you coming to the park after school?", nowMillis - 6 * MINUTE),
+                ChildNotification("com.roblox.client", "Roblox", "Roblox", "Your friend Noah is playing Adopt Me!", nowMillis - 18 * MINUTE),
+                ChildNotification("com.whatsapp", "WhatsApp", "Class 5b", "Mrs Clark: Remember your swimming things for tomorrow.", nowMillis - 52 * MINUTE),
+                ChildNotification("com.google.android.youtube", "YouTube", "New video", "A channel you follow uploaded: Top 10 Minecraft builds", nowMillis - 2 * HOUR),
+                ChildNotification("com.duolingo", "Duolingo", "Time for Spanish", "Five minutes keeps your 12 day streak going.", nowMillis - 4 * HOUR),
+                ChildNotification("com.whatsapp", "WhatsApp", "Grandma", "Photo", nowMillis - 23 * HOUR),
+                ChildNotification("com.zhiliaoapp.musically", "TikTok", "TikTok", "Someone you may know just posted a video", nowMillis - 27 * HOUR),
+            ),
+            mutedNotifications = setOf("com.android.chrome"),
         )
 
         val leoApps = listOf(
@@ -137,6 +151,10 @@ object Demo {
                 Alert(AlertType.DATA_OFF, nowMillis - 47 * MINUTE),
                 Alert(AlertType.PIN_WRONG, nowMillis - 5 * HOUR),
                 Alert(AlertType.SETTINGS_BLOCKED, nowMillis - 5 * HOUR - 2 * MINUTE),
+            ),
+            notifications = listOf(
+                ChildNotification("com.supercell.brawlstars", "Brawl Stars", "Brawl Stars", "Your free reward is waiting!", nowMillis - 70 * MINUTE),
+                ChildNotification("com.spotify.music", "Spotify", "New release", "A new album from an artist you follow is out.", nowMillis - 6 * HOUR),
             ),
         )
         return listOf(mia, leo)
@@ -195,6 +213,10 @@ object Demo {
         groups = rules.groups.filter { it.id != groupId },
         apps = rules.apps.mapValues { (_, rule) -> if (rule.group == groupId) rule.copy(group = null) else rule },
     )
+
+    /** Switches the notifications of one app off or on again. */
+    fun withMuted(muted: Set<String>, packageName: String, off: Boolean): Set<String> =
+        if (off) muted + packageName else muted - packageName
 
     /** The demo never keeps the PIN that was typed, only whether one counts as set. */
     fun withPin(rules: ChildRules, set: Boolean): ChildRules =

@@ -17,17 +17,21 @@ import kotlinx.coroutines.tasks.await
  *
  * Firestore layout, under families/{familyId}/devices/{childUid}:
  *  - (the document itself)  -> lastSeen, day, usedTodayMs, usageAccess, accessibility,
- *                              locationAccess, deviceAdmin, mobileData
+ *                              locationAccess, deviceAdmin, mobileData, locationOn,
+ *                              notificationAccess
  *  - reports/alerts         -> events: [ { type, at, zone? } ], the latest alerts, oldest first
  *  - reports/usage          -> day, apps: { package: { label, ms } }
  *  - reports/history        -> days: { yyyy-MM-dd: { apps: { package: { label, ms } } } }, the
  *                              used apps of each of the last [UsageHistory.KEEP_DAYS] days
  *  - reports/location       -> lat, lng, accuracy, time, battery
+ *  - reports/notifications  -> items: [ { pkg, app, title, text, at } ], the notifications the
+ *                              phone last received, oldest first, at most [NotificationLog.MAX]
  *  - settings/locate        -> at (a parent asking for a fresh position)
  *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
  *                              groups: { id: { name, limitMinutes } }, requireMobileData,
  *                              pinSalt, pinHash, pinLength
  *  - settings/zones         -> zones: [ { id, name, lat, lng, radius } ]
+ *  - settings/notifications -> muted: [ package ], the apps whose notifications are not collected
  *
  * Usage and rules each live in a single document so that a sync is one write, not one per app.
  */
@@ -57,6 +61,12 @@ class DeviceRepository(private val db: FirebaseFirestore) {
     private fun rulesDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("settings").document("rules")
 
+    private fun notificationsDoc(familyId: String, childUid: String) =
+        device(familyId, childUid).collection("reports").document("notifications")
+
+    private fun notificationSettingsDoc(familyId: String, childUid: String) =
+        device(familyId, childUid).collection("settings").document("notifications")
+
     /**
      * Called on the child phone. Does not wait for the server: Firestore queues the write
      * and sends it when the phone is online.
@@ -75,6 +85,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 "deviceAdmin" to status.deviceAdmin,
                 "mobileData" to status.mobileData,
                 "locationOn" to status.locationOn,
+                "notificationAccess" to status.notificationAccess,
             ),
         )
         batch.set(
@@ -151,6 +162,8 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 deviceAdmin = doc.getBoolean("deviceAdmin") != false,
                 mobileData = doc.getBoolean("mobileData") != false,
                 locationOn = doc.getBoolean("locationOn") != false,
+                // Optional, so a phone that does not report it simply has it off.
+                notificationAccess = doc.getBoolean("notificationAccess") == true,
             )
         }
 
@@ -263,6 +276,53 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 if (type != null && time != null) Alert(type, time, fields["zone"] as? String) else null
             }.sortedByDescending { it.timeMillis }
         }
+
+    /** Called on the child phone with its whole list. Queued by Firestore when offline. */
+    fun reportNotifications(familyId: String, childUid: String, notifications: List<ChildNotification>) {
+        notificationsDoc(familyId, childUid).set(
+            mapOf(
+                "items" to notifications.map {
+                    mapOf(
+                        "pkg" to it.packageName,
+                        "app" to it.appLabel,
+                        "title" to it.title,
+                        "text" to it.text,
+                        "at" to it.timeMillis,
+                    )
+                },
+            ),
+        )
+    }
+
+    /** The notifications the child phone last received, newest first. */
+    fun notifications(familyId: String, childUid: String): Flow<List<ChildNotification>> =
+        notificationsDoc(familyId, childUid).snapshots { doc ->
+            val items = doc.get("items") as? List<*> ?: emptyList<Any>()
+            items.mapNotNull { value ->
+                val fields = value as? Map<*, *> ?: return@mapNotNull null
+                val pkg = fields["pkg"] as? String ?: return@mapNotNull null
+                val time = (fields["at"] as? Number)?.toLong() ?: return@mapNotNull null
+                ChildNotification(
+                    packageName = pkg,
+                    appLabel = fields["app"]?.toString().orEmpty().ifBlank { pkg },
+                    title = fields["title"]?.toString().orEmpty(),
+                    text = fields["text"]?.toString().orEmpty(),
+                    timeMillis = time,
+                )
+            }.sortedByDescending { it.timeMillis }
+        }
+
+    fun notificationSettings(familyId: String, childUid: String): Flow<NotificationSettings> =
+        notificationSettingsDoc(familyId, childUid).snapshots { doc ->
+            val muted = doc.get("muted") as? List<*> ?: emptyList<Any>()
+            NotificationSettings(muted = muted.mapNotNull { it as? String }.toSet())
+        }
+
+    /** A parent switches the notifications of one app off or on again. */
+    suspend fun setNotificationsMuted(familyId: String, childUid: String, packageName: String, muted: Boolean) {
+        val change = if (muted) FieldValue.arrayUnion(packageName) else FieldValue.arrayRemove(packageName)
+        notificationSettingsDoc(familyId, childUid).set(mapOf("muted" to change), SetOptions.merge()).await()
+    }
 
     /** The zones a parent drew for this child phone, in the order they were added. */
     fun zones(familyId: String, childUid: String): Flow<List<Zone>> =

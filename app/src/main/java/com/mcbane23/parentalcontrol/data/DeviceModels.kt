@@ -17,6 +17,8 @@ data class DeviceStatus(
     val mobileData: Boolean,
     /** The device's own Location switch. With it off, no app can find the position. */
     val locationOn: Boolean = true,
+    /** Notification access, which lets the phone pass on the notifications it receives. Optional. */
+    val notificationAccess: Boolean = true,
 )
 
 data class ChildLocation(

@@ -6,6 +6,8 @@ data class PushSettings(
     val alerts: Boolean = false,
     /** A child phone that has not reported for an hour. */
     val unreachable: Boolean = false,
+    /** Every notification a child phone receives, except from the apps switched off for it. */
+    val childNotifications: Boolean = false,
 ) {
-    val enabled: Boolean get() = alerts || unreachable
+    val enabled: Boolean get() = alerts || unreachable || childNotifications
 }
