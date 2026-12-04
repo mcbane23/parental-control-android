@@ -173,7 +173,8 @@ fun ChildDetailScreen(
                 title = child.name,
                 subtitle = status?.takeIf { it.lastSeenMillis > 0 }
                     ?.let { "Last report ${relativeTime(it.lastSeenMillis, System.currentTimeMillis())}" },
-                onBack = onBack,
+                // The arrow does what the back button does.
+                onBack = goBack,
                 trailing = {
                     if (canManage) {
                         IconButton(onClick = { editing = Editing.Name }) {
