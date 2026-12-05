@@ -47,9 +47,13 @@
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="barcode_ui" />
 
+        <!-- singleTask: only ever one copy of the app's screen. Without it every tap on one of
+             the app's notifications put a new copy on top of the old one, and leaving the app
+             with back then showed the older copies one by one. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
