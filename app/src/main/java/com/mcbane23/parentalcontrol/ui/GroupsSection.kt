@@ -180,7 +180,15 @@ fun AppRuleDialog(
                 enabled = text.isEmpty() || minutes != null,
             ) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                // Same button as on a group's limit: saves at once, with the app's own limit gone.
+                if (rule.limitMinutes != null) {
+                    TextButton(onClick = { onSave(blocked, group, null) }) { Text("Remove limit") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }
 
