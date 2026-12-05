@@ -424,7 +424,7 @@ private fun SetupCard(
             CardHeader(icon, title)
             Text(body, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onClick, shape = MaterialTheme.shapes.small) { Text(button) }
+                Button(onClick = onClick, shape = PillShape) { Text(button) }
                 if (secondButton != null) TextButton(onClick = onSecondClick) { Text(secondButton) }
             }
         }

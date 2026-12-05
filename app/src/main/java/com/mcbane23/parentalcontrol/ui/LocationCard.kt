@@ -111,7 +111,7 @@ fun LocationCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canManage) {
-                    FilledTonalButton(onClick = onRefresh, enabled = !busy, shape = MaterialTheme.shapes.small) {
+                    FilledTonalButton(onClick = onRefresh, enabled = !busy, shape = PillShape) {
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Refresh")
@@ -119,7 +119,7 @@ fun LocationCard(
                 }
                 if (location != null) {
                     OutlinedButton(
-                        shape = MaterialTheme.shapes.small,
+                        shape = PillShape,
                         onClick = {
                             val uri = Uri.parse(
                                 "geo:${location.latitude},${location.longitude}" +

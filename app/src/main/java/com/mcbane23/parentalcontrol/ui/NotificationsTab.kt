@@ -104,7 +104,6 @@ fun LazyListScope.notificationList(
     onFilter: (String?) -> Unit,
     onOpen: (ChildNotification) -> Unit,
 ) {
-    item(key = "notifications:header") { SectionHeader("Received") }
     if (notifications.isEmpty()) {
         item(key = "notifications:empty") {
             EmptyState(
@@ -142,8 +141,9 @@ fun LazyListScope.notificationList(
     }
 }
 
+/** One notification as a card. Also a line of the Activity tab's mixed list. */
 @Composable
-private fun NotificationRow(item: ChildNotification, onClick: () -> Unit) {
+fun NotificationRow(item: ChildNotification, onClick: () -> Unit) {
     AppCard(onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),

@@ -8,7 +8,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -34,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,14 +83,13 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
     }
 
     AppTheme {
-        // The navy header screens draw behind the status bar and need light icons there.
-        val navyHeader = state.screen is Screen.ParentHome || state.screen is Screen.ParentSettings || state.screen is Screen.ChildDetail || state.screen is Screen.ChildZones ||
-            state.screen is Screen.ChildHome
-        val dark = isSystemInDarkTheme()
+        // Every screen draws its own ground behind the status bar, so the icons there only
+        // depend on the theme.
+        val dark = isAppInDarkTheme()
         val today = rememberToday()
         val view = LocalView.current
         SideEffect {
-            WindowCompat.getInsetsController(activity.window, view).isAppearanceLightStatusBars = !dark && !navyHeader
+            WindowCompat.getInsetsController(activity.window, view).isAppearanceLightStatusBars = !dark
         }
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
@@ -180,8 +179,11 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                             )
                         }
                     }
-                    is Screen.ChildDetail -> ChildDetailScreen(
+                    // Another child starts with a fresh screen: no search or filter carried over.
+                    is Screen.ChildDetail -> key(screen.child.uid) { ChildDetailScreen(
                         child = screen.child,
+                        children = state.members.filter { it.role == Role.CHILD },
+                        onSwitchChild = viewModel::switchChild,
                         tab = screen.tab,
                         onSelectTab = viewModel::selectChildTab,
                         canManage = screen.family.ownerUid == screen.myUid ||
@@ -214,7 +216,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSetPush = viewModel::setPushSettings,
                         onRename = viewModel::renameChild,
                         onBack = viewModel::closeChild,
-                    )
+                    ) }
                     is Screen.ChildZones -> ZonesScreen(
                         child = screen.child,
                         canManage = screen.family.ownerUid == screen.myUid ||
