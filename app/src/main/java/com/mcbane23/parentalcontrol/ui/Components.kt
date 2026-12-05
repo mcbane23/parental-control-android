@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** The mood of a small coloured element: fine, brand violet, needs a look, or plain. */
+/** The mood of a small coloured element: fine, brand blue, needs a look, or plain. */
 enum class Tone { Good, Accent, Attention, Neutral }
 
 @Composable
