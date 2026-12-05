@@ -1,4 +1,4 @@
 <resources>
-    <!-- The brand violet, for the small icon of a notification. -->
-    <color name="notification">#5B4FE0</color>
+    <!-- The brand blue, for the small icon of a notification. -->
+    <color name="notification">#1583D6</color>
 </resources>
