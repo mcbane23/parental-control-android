@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,8 +42,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Android shows pushed alerts on this channel while the app is closed, so it has to exist.
         PushNotifications.ensureChannel(this)
+        // Not after Android rebuilt the screen: the notification was already followed then.
+        if (savedInstanceState == null) openFromNotification(intent)
         setContent {
             AppRoot(viewModel = viewModel, activity = this)
         }
+    }
+
+    /** The app was already open when one of its notifications was tapped. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFromNotification(intent)
+    }
+
+    /** A notification about a child leads to that child's screen. Any other start changes nothing. */
+    private fun openFromNotification(intent: Intent?) {
+        if (intent == null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val childUid = intent.getStringExtra(PushNotifications.EXTRA_CHILD_UID) ?: return
+        val tab = intent.getStringExtra(PushNotifications.EXTRA_CHILD_TAB)
+            ?.let { name -> ChildTab.entries.firstOrNull { it.name == name } }
+            ?: ChildTab.NOTIFICATIONS
+        viewModel.openFromNotification(childUid, tab)
     }
 }

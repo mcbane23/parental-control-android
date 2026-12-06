@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.mcbane23.parentalcontrol.ChildTab
 import com.mcbane23.parentalcontrol.MainActivity
 import com.mcbane23.parentalcontrol.R
 import com.mcbane23.parentalcontrol.data.Alert
@@ -165,7 +166,7 @@ class AlertWatchService : Service() {
             val text = AlertMessages.alert(alert.type, child.name, alert.timeMillis, now, alert.zone)
             // Arriving at a zone replaces the note about leaving it, and the other way round.
             val tag = if (alert.zone != null) "${child.uid}-ZONE-${alert.zone}" else "${child.uid}-${alert.type.name}"
-            PushNotifications.show(this, text.title, text.body, tag = tag)
+            PushNotifications.show(this, text.title, text.body, tag = tag, childUid = child.uid)
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
     }
@@ -185,6 +186,7 @@ class AlertWatchService : Service() {
                 text.body,
                 tag = "${child.uid}-APP-${item.packageName}",
                 channelId = PushNotifications.CHILD_CHANNEL_ID,
+                childUid = child.uid,
             )
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
@@ -203,7 +205,15 @@ class AlertWatchService : Service() {
         val now = System.currentTimeMillis()
         if (!AlertWatch.isNewSilence(lastSeen, now, prefs.getLong(key, 0L))) return
         val text = AlertMessages.unreachable(child.name, now - lastSeen)
-        PushNotifications.show(this, text.title, text.body, tag = "${child.uid}-UNREACHABLE")
+        // Nothing new is in the phone's activity then: its state is on the first tab.
+        PushNotifications.show(
+            this,
+            text.title,
+            text.body,
+            tag = "${child.uid}-UNREACHABLE",
+            childUid = child.uid,
+            tab = ChildTab.OVERVIEW,
+        )
         prefs.edit().putLong(key, lastSeen).apply()
     }
 

@@ -5,10 +5,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import com.mcbane23.parentalcontrol.ChildTab
 import com.mcbane23.parentalcontrol.MainActivity
 import com.mcbane23.parentalcontrol.R
 import com.mcbane23.parentalcontrol.data.PushRepository
@@ -58,15 +60,39 @@ object PushNotifications {
     /** For the notifications a child phone received and this phone passes on. */
     const val CHILD_CHANNEL_ID = "child_notifications"
 
-    /** @param tag a newer notification with the same tag replaces the older one */
-    fun show(context: Context, title: String, body: String, tag: String?, channelId: String = CHANNEL_ID) {
+    /** Says in the intent of a tapped notification which child's screen to open, and on which tab. */
+    const val EXTRA_CHILD_UID = "open_child_uid"
+    const val EXTRA_CHILD_TAB = "open_child_tab"
+
+    /**
+     * @param tag a newer notification with the same tag replaces the older one
+     * @param childUid the child the notification is about: a tap opens that child's screen
+     *   on [tab]. Without it a tap opens the app where it was left.
+     */
+    fun show(
+        context: Context,
+        title: String,
+        body: String,
+        tag: String?,
+        channelId: String = CHANNEL_ID,
+        childUid: String? = null,
+        tab: ChildTab = ChildTab.NOTIFICATIONS,
+    ) {
         ensureChannel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (childUid != null) {
+            intent.putExtra(EXTRA_CHILD_UID, childUid).putExtra(EXTRA_CHILD_TAB, tab.name)
+            // Android tells pending intents apart by this address, not by the extras: without
+            // it every notification would open the child of the latest one.
+            intent.data = Uri.Builder().scheme("parentalcontrol").authority("child")
+                .appendPath(childUid).appendPath(tab.name).build()
+        }
         val open = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, channelId)
