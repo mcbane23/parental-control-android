@@ -180,7 +180,8 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         }
                     }
                     // Another child starts with a fresh screen: no search or filter carried over.
-                    is Screen.ChildDetail -> key(screen.child.uid) { ChildDetailScreen(
+                    // So does the same child when a tapped notification leads here.
+                    is Screen.ChildDetail -> key(screen.child.uid, screen.visit) { ChildDetailScreen(
                         child = screen.child,
                         children = state.members.filter { it.role == Role.CHILD },
                         onSwitchChild = viewModel::switchChild,

@@ -70,6 +70,8 @@ sealed interface Screen {
         val myUid: String,
         val child: Member,
         val tab: ChildTab = ChildTab.OVERVIEW,
+        /** Counts the notifications that led here, so each one starts with a fresh screen. */
+        val visit: Int = 0,
     ) : Screen
     /**
      * A parent looking at, or drawing, the zones of one child phone on a map.
@@ -137,6 +139,9 @@ class AppViewModel(
 
     /** The made-up children while the demo runs, including the changes made to them so far. */
     private var demoChildren: List<DemoChild> = emptyList()
+
+    /** The child and tab a tapped notification asked for, until the family is loaded. */
+    private var pendingOpen: Pair<String, ChildTab>? = null
 
     init {
         if (repo == null) {
@@ -350,6 +355,50 @@ class AppViewModel(
             return
         }
         watchChild(home.family.id, child.uid, withReports = true)
+    }
+
+    /**
+     * A notification about a child was tapped: opens that child's screen on [tab], from
+     * wherever the app is. Right after the app starts the family is not loaded yet, so the
+     * wish is kept and followed as soon as it is.
+     */
+    fun openFromNotification(childUid: String, tab: ChildTab) {
+        pendingOpen = childUid to tab
+        // The notification is about the real family, so the made-up one gives way.
+        if (_state.value.demo) exitDemo() else openPending()
+    }
+
+    private fun openPending() {
+        val (childUid, tab) = pendingOpen ?: return
+        val state = _state.value
+        val screen = state.screen
+        val (family, myUid) = when (screen) {
+            Screen.Loading -> return
+            is Screen.ParentHome -> screen.family to screen.myUid
+            is Screen.ParentSettings -> screen.family to screen.myUid
+            is Screen.ChildDetail -> screen.family to screen.myUid
+            is Screen.ChildZones -> screen.family to screen.myUid
+            // Signed out, or a child's phone: nothing to open.
+            else -> { pendingOpen = null; return }
+        }
+        if (state.demo) { pendingOpen = null; return }
+        // A family always has its parent, so an empty list means it is still loading.
+        if (state.members.isEmpty()) return
+        pendingOpen = null
+        val child = state.members.firstOrNull { it.uid == childUid && it.role == Role.CHILD } ?: return
+        if (screen is Screen.ChildDetail && screen.child.uid == childUid) {
+            _state.update { it.copy(screen = screen.copy(child = child, tab = tab, visit = screen.visit + 1)) }
+            return
+        }
+        stopWatchingChild()
+        _state.update {
+            it.copy(
+                screen = Screen.ChildDetail(family, myUid, child, tab, visit = 1),
+                pairingCode = null,
+                addingChild = false,
+            )
+        }
+        watchChild(family.id, childUid, withReports = true)
     }
 
     /** From one child's screen straight to another child's, on the same tab. */
@@ -609,6 +658,7 @@ class AppViewModel(
                 .catch { e -> _state.update { it.copy(error = e.message) } }
                 .collect { members ->
                     _state.update { it.copy(members = members) }
+                    openPending()
                     watchSummaries(familyId, members.filter { it.role == Role.CHILD }.map { it.uid }.toSet())
                 }
         }
