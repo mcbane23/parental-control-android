@@ -18,7 +18,7 @@ import kotlinx.coroutines.tasks.await
  * Firestore layout, under families/{familyId}/devices/{childUid}:
  *  - (the document itself)  -> lastSeen, day, usedTodayMs, usageAccess, accessibility,
  *                              locationAccess, deviceAdmin, mobileData, locationOn,
- *                              notificationAccess
+ *                              notificationAccess, microphoneAccess
  *  - reports/alerts         -> events: [ { type, at, zone?, app?, word?, excerpt?, score? } ], the
  *                              latest alerts, oldest first
  *  - reports/usage          -> day, apps: { package: { label, ms } }
@@ -35,6 +35,7 @@ import kotlinx.coroutines.tasks.await
  *  - settings/notifications -> muted: [ package ], the apps whose notifications are not collected
  *  - settings/content       -> words, images (switches), list: [ word ] (missing for the default
  *                              list), see [ContentSettings]
+ *  - settings/live, reports/live -> a live screenshot or listening session, see [com.mcbane23.parentalcontrol.live.LiveSignal]
  *
  * Usage and rules each live in a single document so that a sync is one write, not one per app.
  */
@@ -89,6 +90,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 "mobileData" to status.mobileData,
                 "locationOn" to status.locationOn,
                 "notificationAccess" to status.notificationAccess,
+                "microphoneAccess" to status.microphoneAccess,
             ),
         )
         batch.set(
@@ -167,6 +169,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 locationOn = doc.getBoolean("locationOn") != false,
                 // Optional, so a phone that does not report it simply has it off.
                 notificationAccess = doc.getBoolean("notificationAccess") == true,
+                microphoneAccess = doc.getBoolean("microphoneAccess") == true,
             )
         }
 

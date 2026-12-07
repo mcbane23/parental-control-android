@@ -19,6 +19,8 @@ data class DeviceStatus(
     val locationOn: Boolean = true,
     /** Notification access, which lets the phone pass on the notifications it receives. Optional. */
     val notificationAccess: Boolean = true,
+    /** The microphone permission, which a parent needs to listen in live. Optional. */
+    val microphoneAccess: Boolean = true,
 )
 
 data class ChildLocation(

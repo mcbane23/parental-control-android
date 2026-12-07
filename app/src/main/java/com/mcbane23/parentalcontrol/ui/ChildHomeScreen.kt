@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +86,9 @@ fun ChildHomeScreen(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { resumes++ }
     val askBackground = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { resumes++ }
+    val askMicrophone = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { resumes++ }
     // Android closes its "activate device admin" screen at once when it is started as a new
@@ -278,6 +282,20 @@ fun ChildHomeScreen(
             )
         }
 
+        if (status != null && !status.microphoneAccess) {
+            SetupCard(
+                icon = Icons.Filled.Phone,
+                title = "6. Microphone (optional)",
+                body = "Lets a parent listen live through this phone's microphone. Choose \"While using the app\". " +
+                    "Android shows its microphone sign at the top of the screen whenever a parent listens. " +
+                    "The rules, location and protection work without this step.",
+                button = "Allow microphone",
+                onClick = { askMicrophone.launch(Manifest.permission.RECORD_AUDIO) },
+                secondButton = "App info",
+                onSecondClick = { context.openAppInfo() },
+            )
+        }
+
         AppCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CardHeader(Icons.Filled.DateRange, "Today")
@@ -381,6 +399,16 @@ fun ChildHomeScreen(
                         "Removing or switching off this app needs the parent PIN."
                     } else {
                         "No parent PIN yet. A parent sets it from their own phone."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    if (status?.microphoneAccess == true) {
+                        "Your parents can take a screenshot of this phone and listen through its microphone " +
+                            "while they are connected. Android shows its microphone sign while they listen."
+                    } else {
+                        "Your parents can take a screenshot of this phone while they are connected."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
