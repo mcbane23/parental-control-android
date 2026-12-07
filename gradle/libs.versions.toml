@@ -16,6 +16,7 @@ codeScanner = "16.1.0"
 zxing = "3.5.3"
 webrtc = "150.7871.09"
 junit = "4.13.2"
+litert = "1.4.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -41,6 +42,7 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
 play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 webrtc = { group = "io.github.webrtc-sdk", name = "android", version.ref = "webrtc" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

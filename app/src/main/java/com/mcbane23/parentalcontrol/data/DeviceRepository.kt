@@ -19,7 +19,8 @@ import kotlinx.coroutines.tasks.await
  *  - (the document itself)  -> lastSeen, day, usedTodayMs, usageAccess, accessibility,
  *                              locationAccess, deviceAdmin, mobileData, locationOn,
  *                              notificationAccess, microphoneAccess
- *  - reports/alerts         -> events: [ { type, at, zone? } ], the latest alerts, oldest first
+ *  - reports/alerts         -> events: [ { type, at, zone?, app?, word?, excerpt?, score? } ], the
+ *                              latest alerts, oldest first
  *  - reports/usage          -> day, apps: { package: { label, ms } }
  *  - reports/history        -> days: { yyyy-MM-dd: { apps: { package: { label, ms } } } }, the
  *                              used apps of each of the last [UsageHistory.KEEP_DAYS] days
@@ -32,6 +33,8 @@ import kotlinx.coroutines.tasks.await
  *                              pinSalt, pinHash, pinLength
  *  - settings/zones         -> zones: [ { id, name, lat, lng, radius } ]
  *  - settings/notifications -> muted: [ package ], the apps whose notifications are not collected
+ *  - settings/content       -> words, images (switches), list: [ word ] (missing for the default
+ *                              list), see [ContentSettings]
  *  - settings/live, reports/live -> a live screenshot or listening session, see [com.mcbane23.parentalcontrol.live.LiveSignal]
  *
  * Usage and rules each live in a single document so that a sync is one write, not one per app.
@@ -262,6 +265,10 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                         put("type", alert.type.name)
                         put("at", alert.timeMillis)
                         alert.zone?.let { put("zone", it) }
+                        alert.app?.let { put("app", it) }
+                        alert.word?.let { put("word", it) }
+                        alert.excerpt?.let { put("excerpt", it) }
+                        alert.score?.let { put("score", it) }
                     }
                 },
             ),
@@ -276,7 +283,19 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 val fields = value as? Map<*, *> ?: return@mapNotNull null
                 val type = AlertType.entries.firstOrNull { it.name == fields["type"] }
                 val time = (fields["at"] as? Number)?.toLong()
-                if (type != null && time != null) Alert(type, time, fields["zone"] as? String) else null
+                if (type != null && time != null) {
+                    Alert(
+                        type = type,
+                        timeMillis = time,
+                        zone = fields["zone"] as? String,
+                        app = fields["app"] as? String,
+                        word = fields["word"] as? String,
+                        excerpt = fields["excerpt"] as? String,
+                        score = (fields["score"] as? Number)?.toInt(),
+                    )
+                } else {
+                    null
+                }
             }.sortedByDescending { it.timeMillis }
         }
 
@@ -314,6 +333,33 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 )
             }.sortedByDescending { it.timeMillis }
         }
+
+    private fun contentSettingsDoc(familyId: String, childUid: String) =
+        device(familyId, childUid).collection("settings").document("content")
+
+    /** What the content filter on the child phone looks for. A phone with no document yet uses the defaults. */
+    fun contentSettings(familyId: String, childUid: String): Flow<ContentSettings> =
+        contentSettingsDoc(familyId, childUid).snapshots { doc ->
+            val defaults = ContentSettings()
+            ContentSettings(
+                words = doc.getBoolean("words") ?: defaults.words,
+                images = doc.getBoolean("images") ?: defaults.images,
+                customWords = (doc.get("list") as? List<*>)?.mapNotNull { it as? String },
+            )
+        }
+
+    /** Saves all of it at once: it is small, and the child phone reads one document. */
+    suspend fun setContentSettings(familyId: String, childUid: String, settings: ContentSettings) {
+        contentSettingsDoc(familyId, childUid).set(
+            mapOf(
+                "words" to settings.words,
+                "images" to settings.images,
+                // Null removes a saved list, so the phone follows the default one again.
+                "list" to (settings.customWords ?: FieldValue.delete()),
+            ),
+            SetOptions.merge(),
+        ).await()
+    }
 
     fun notificationSettings(familyId: String, childUid: String): Flow<NotificationSettings> =
         notificationSettingsDoc(familyId, childUid).snapshots { doc ->

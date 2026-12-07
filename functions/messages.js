@@ -48,9 +48,29 @@ const TEXTS = {
     title: (name) => `${name}: location was switched off`,
     body: "Location was switched off in the phone's settings, so its position cannot be found.",
   },
+  CONTENT_WORD: {
+    title: (name, _zone, e) => `${name}: flagged word in ${appOf(e)}`,
+    body: (_zone, e) => {
+      const what = typeof e.word === 'string' && e.word.trim() ? `"${e.word.replace(/\*+$/, '')}"` : 'A word from your list';
+      const quote = typeof e.excerpt === 'string' && e.excerpt.trim() ? `: “${e.excerpt}”` : '';
+      return `${what} appeared in ${appOf(e)}${quote}.`;
+    },
+  },
+  CONTENT_IMAGE: {
+    title: (name, _zone, e) => `${name}: possible adult image in ${appOf(e)}`,
+    body: (_zone, e) => {
+      const sure = typeof e.score === 'number' ? ` (the check was ${e.score}% sure)` : '';
+      return `A picture that looks like adult content was on screen in ${appOf(e)}${sure}. The picture itself is not sent.`;
+    },
+  },
 };
 
-/** The valid events of a reports/alerts document, as [{type, at, zone?}]. */
+/** The app a content alert was seen in. */
+function appOf(event) {
+  return event && typeof event.app === 'string' && event.app.trim() ? event.app : 'an app';
+}
+
+/** The valid events of a reports/alerts document, as [{type, at, zone?, app?, word?, excerpt?, score?}]. */
 function readEvents(data) {
   const events = data && Array.isArray(data.events) ? data.events : [];
   return events.filter((e) => e && typeof e.type === 'string' && typeof e.at === 'number');
@@ -77,16 +97,21 @@ function ago(ms) {
   return days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
-/** Title and body for one alert, or null for a type this version does not know. */
-function alertMessage(type, childName, atMillis, nowMillis, zone) {
+/**
+ * Title and body for one alert, or null for a type this version does not know.
+ *
+ * @param event the whole event, for what the content alerts add (app, word, excerpt, score)
+ */
+function alertMessage(type, childName, atMillis, nowMillis, zone, event = {}) {
   const text = TEXTS[type];
   if (!text) return null;
   const name = childName || 'Child phone';
   const place = typeof zone === 'string' && zone.trim() ? zone : 'a zone';
   const age = nowMillis - atMillis;
-  const plain = typeof text.body === 'function' ? text.body(place) : text.body;
+  const extra = event || {};
+  const plain = typeof text.body === 'function' ? text.body(place, extra) : text.body;
   const body = age > LATE_MS ? `${plain} This happened ${ago(age)}.` : plain;
-  return { title: text.title(name, place), body };
+  return { title: text.title(name, place, extra), body };
 }
 
 function unreachableMessage(childName, silentMs) {

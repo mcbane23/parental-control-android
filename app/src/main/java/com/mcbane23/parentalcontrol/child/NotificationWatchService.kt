@@ -153,6 +153,10 @@ class NotificationWatchService : NotificationListenerService() {
             text = NotificationLog.clean(text, NotificationLog.MAX_TEXT),
             timeMillis = System.currentTimeMillis(),
         )
+        // The content filter reads messages as they arrive, whatever the list below keeps.
+        runCatching {
+            ContentGuard.checkText(this, pkg, item.appLabel, listOf(title, text).filterNotNull().joinToString("\n"))
+        }
         val current = loaded()
         val updated = NotificationLog.add(current, item, muted)
         if (updated === current) return

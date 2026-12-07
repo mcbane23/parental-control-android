@@ -212,6 +212,8 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         notifications = state.childNotifications,
                         notificationSettings = state.childNotificationSettings,
                         onSetNotificationsMuted = viewModel::setNotificationsMuted,
+                        contentSettings = state.childContentSettings,
+                        onSetContentSettings = viewModel::setContentSettings,
                         push = state.push,
                         demo = state.demo,
                         onSetPush = viewModel::setPushSettings,

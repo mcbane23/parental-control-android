@@ -15,8 +15,8 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 38
-        versionName = "0.22.0"
+        versionCode = 39
+        versionName = "0.23.0"
 
         // Every phone in the family is ARM. Leaving out the emulator builds of the WebRTC
         // library keeps the app much smaller.
@@ -66,6 +66,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // The picture check's model is mapped straight from the APK, which needs it uncompressed.
+    androidResources {
+        noCompress += "tflite"
+    }
 }
 
 dependencies {
@@ -100,6 +104,9 @@ dependencies {
     implementation(libs.zxing.core)
     // Direct phone-to-phone connection for live screenshots and listening.
     implementation(libs.webrtc)
+
+    // The content filter's picture check runs a small image model on the phone (child/NsfwModel.kt).
+    implementation(libs.litert)
 
     testImplementation(libs.junit)
 }

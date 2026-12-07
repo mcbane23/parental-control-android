@@ -51,6 +51,16 @@ test('zone alerts name the zone', () => {
   assert.equal(alertMessage('ZONE_EXIT', 'Mia', 0, 0).title, 'Mia: left a zone');
 });
 
+test('content alerts name the app, the word and the picture check', () => {
+  const word = alertMessage('CONTENT_WORD', 'Mia', 0, 0, undefined, { app: 'Chrome', word: 'porn*', excerpt: 'free porn videos' });
+  assert.equal(word.title, 'Mia: flagged word in Chrome');
+  assert.equal(word.body, '"porn" appeared in Chrome: “free porn videos”.');
+  const image = alertMessage('CONTENT_IMAGE', 'Mia', 0, 0, undefined, { app: 'Telegram', score: 93 });
+  assert.equal(image.title, 'Mia: possible adult image in Telegram');
+  assert.ok(image.body.includes('93% sure'));
+  assert.equal(alertMessage('CONTENT_WORD', 'Mia', 0, 0).title, 'Mia: flagged word in an app');
+});
+
 test('ages are rounded to minutes, hours and days', () => {
   assert.equal(ago(25 * 60_000), '25 minutes ago');
   assert.equal(ago(60 * 60_000), '1 hour ago');

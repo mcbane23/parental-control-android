@@ -14,9 +14,14 @@ object AlertMessages {
         atMillis: Long,
         nowMillis: Long,
         zone: String? = null,
+        app: String? = null,
+        word: String? = null,
+        excerpt: String? = null,
+        score: Int? = null,
     ): AlertText {
         val name = childName.ifBlank { "Child phone" }
         val place = zone?.takeIf { it.isNotBlank() } ?: "a zone"
+        val where = app?.takeIf { it.isNotBlank() } ?: "an app"
         val (title, text) = when (type) {
             AlertType.DATA_OFF -> "mobile data was cut off" to
                 "Mobile data was switched off or flight mode was on, away from Wi-Fi. Apps were locked."
@@ -38,10 +43,30 @@ object AlertMessages {
                 "The phone left the zone $place."
             AlertType.LOCATION_OFF -> "location was switched off" to
                 "Location was switched off in the phone's settings, so its position cannot be found."
+            AlertType.CONTENT_WORD -> "flagged word in $where" to
+                wordText(word, where, excerpt)
+            AlertType.CONTENT_IMAGE -> "possible adult image in $where" to
+                imageText(where, score)
         }
         val age = nowMillis - atMillis
         val body = if (age > LATE_MS) "$text This happened ${ago(age)}." else text
         return AlertText("$name: $title", body)
+    }
+
+    fun alert(alert: Alert, childName: String, nowMillis: Long): AlertText = alert(
+        alert.type, childName, alert.timeMillis, nowMillis, alert.zone, alert.app, alert.word, alert.excerpt, alert.score,
+    )
+
+    /** "\"porn\" appeared in Chrome: “…”." */
+    fun wordText(word: String?, app: String, excerpt: String?): String {
+        val what = word?.takeIf { it.isNotBlank() }?.let { "\"${it.trimEnd('*')}\"" } ?: "A word from your list"
+        val quote = excerpt?.takeIf { it.isNotBlank() }?.let { ": “$it”" }.orEmpty()
+        return "$what appeared in $app$quote."
+    }
+
+    fun imageText(app: String, score: Int?): String {
+        val sure = score?.let { " (the check was $it% sure)" }.orEmpty()
+        return "A picture that looks like adult content was on screen in $app$sure. The picture itself is not sent."
     }
 
     fun unreachable(childName: String, silentMs: Long): AlertText = AlertText(

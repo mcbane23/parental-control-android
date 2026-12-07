@@ -13,6 +13,7 @@ import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildNotification
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.ContentSettings
 import com.mcbane23.parentalcontrol.data.ChildSummary
 import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.Demo
@@ -120,6 +121,8 @@ data class UiState(
     /** What arrived on the child phone, newest first, and the apps switched off for it. */
     val childNotifications: List<ChildNotification> = emptyList(),
     val childNotificationSettings: NotificationSettings = NotificationSettings(),
+    /** What the content filter on the child phone looks for. */
+    val childContentSettings: ContentSettings = ContentSettings(),
 )
 
 class AppViewModel(
@@ -497,6 +500,13 @@ class AppViewModel(
         requireDevices().setNotificationsMuted(detail.family.id, detail.child.uid, packageName, muted)
     }
 
+    /** Saves the content filter's switches and word list for the child phone on screen. */
+    fun setContentSettings(settings: ContentSettings) = launchAction {
+        if (updateDemoChild { it.copy(content = settings) }) return@launchAction
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        requireDevices().setContentSettings(detail.family.id, detail.child.uid, settings)
+    }
+
     fun setRequireMobileData(required: Boolean) = launchAction {
         if (updateDemoChild { it.copy(rules = it.rules.copy(requireMobileData = required)) }) return@launchAction
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
@@ -741,6 +751,11 @@ class AppViewModel(
                         .collect { settings -> _state.update { it.copy(childNotificationSettings = settings) } }
                 }
                 launch {
+                    devices.contentSettings(familyId, childUid)
+                        .catch { e -> _state.update { it.copy(error = e.message) } }
+                        .collect { settings -> _state.update { it.copy(childContentSettings = settings) } }
+                }
+                launch {
                     devices.usage(familyId, childUid)
                         .catch { e -> _state.update { it.copy(error = e.message) } }
                         .collect { usage -> _state.update { it.copy(childUsage = usage) } }
@@ -777,7 +792,7 @@ class AppViewModel(
         removalJob = null
         childJob?.cancel()
         childJob = null
-        _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings()) }
+        _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings(), childContentSettings = ContentSettings()) }
     }
 
     /**
@@ -819,6 +834,7 @@ class AppViewModel(
                 childZones = child.zones,
                 childNotifications = child.notifications,
                 childNotificationSettings = NotificationSettings(child.mutedNotifications),
+                childContentSettings = child.content,
             )
         }
     }

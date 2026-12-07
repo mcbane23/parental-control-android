@@ -22,6 +22,7 @@ import com.mcbane23.parentalcontrol.MainActivity
 import com.mcbane23.parentalcontrol.R
 import com.mcbane23.parentalcontrol.data.Alert
 import com.mcbane23.parentalcontrol.data.AlertMessages
+import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.AlertWatch
 import com.mcbane23.parentalcontrol.data.ChildNotification
 import com.mcbane23.parentalcontrol.data.NotificationLog
@@ -163,9 +164,15 @@ class AlertWatchService : Service() {
         if (fresh.isEmpty()) return
         val now = System.currentTimeMillis()
         for (alert in fresh) {
-            val text = AlertMessages.alert(alert.type, child.name, alert.timeMillis, now, alert.zone)
+            val text = AlertMessages.alert(alert, child.name, now)
             // Arriving at a zone replaces the note about leaving it, and the other way round.
-            val tag = if (alert.zone != null) "${child.uid}-ZONE-${alert.zone}" else "${child.uid}-${alert.type.name}"
+            // Each flagged word and each app with a picture keeps a notification of its own.
+            val tag = when {
+                alert.zone != null -> "${child.uid}-ZONE-${alert.zone}"
+                alert.type == AlertType.CONTENT_WORD -> "${child.uid}-WORD-${alert.word}-${alert.app}"
+                alert.type == AlertType.CONTENT_IMAGE -> "${child.uid}-IMAGE-${alert.app}"
+                else -> "${child.uid}-${alert.type.name}"
+            }
             PushNotifications.show(this, text.title, text.body, tag = tag, childUid = child.uid)
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
