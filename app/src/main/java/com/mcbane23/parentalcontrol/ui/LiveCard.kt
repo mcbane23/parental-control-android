@@ -273,6 +273,9 @@ private fun failureText(state: LiveState.Failed, childName: String, kind: LiveKi
         "$childName's phone could not take the screenshot. Try again in a moment. (${state.detail.orEmpty()})"
     LiveState.Reason.TIME_UP ->
         "Listening stopped after 30 minutes. Start again to keep listening."
+    LiveState.Reason.STALLED ->
+        "The connection to $childName's phone got stuck, so it was stopped. Tap Try again. " +
+            "(${state.detail.orEmpty()})"
     LiveState.Reason.OTHER ->
         "Something went wrong. Try again. (${state.detail.orEmpty()})"
 }

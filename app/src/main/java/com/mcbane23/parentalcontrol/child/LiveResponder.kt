@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mcbane23.parentalcontrol.live.LiveCall
 import com.mcbane23.parentalcontrol.live.LiveErrors
@@ -20,7 +21,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -81,9 +81,13 @@ class LiveResponder(
         if (request.atMillis == 0L) return
         handled = request.sid
         if (System.currentTimeMillis() - request.atMillis > MAX_REQUEST_AGE_MS) return
-        current?.cancel()
+        // The session before is ended first, and this one waits (briefly) until it has let go,
+        // so two sessions never overlap.
+        val previous = current
+        previous?.cancel()
         currentSid = request.sid
         current = scope.launch {
+            if (previous != null) withTimeoutOrNull(PREVIOUS_END_MS) { previous.join() }
             try {
                 when (request.kind) {
                     LiveKind.SCREENSHOT -> sendScreenshot(request)
@@ -92,7 +96,9 @@ class LiveResponder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                runCatching { signal.reply(familyId, childUid, request.sid, error = LiveErrors.FAILED) }
+                Log.w(TAG, "live session failed", e)
+                val code = if (e is LiveRtc.Stalled) "${LiveErrors.FAILED}:${e.step}" else LiveErrors.FAILED
+                runCatching { signal.reply(familyId, childUid, request.sid, error = code) }
             }
         }
     }
@@ -112,16 +118,17 @@ class LiveResponder(
             return signal.reply(familyId, childUid, request.sid, error = "${LiveErrors.SCREENSHOT_FAILED}:${e.code}")
         }
 
-        val factory = LiveRtc.factory(context)
         val events = LiveRtc.Events()
         val channel = CompletableDeferred<DataChannel>()
         events.onDataChannel = { channel.complete(it) }
         var peer: PeerConnection? = null
+        var opened: DataChannel? = null
         try {
-            val pc: PeerConnection = factory.createPeerConnection(LiveRtc.configuration(), events) ?: error("no connection")
+            val pc = LiveRtc.newPeer(context, events)
             peer = pc
             answer(pc, events, request)
             val dc = withTimeoutOrNull(OPEN_TIMEOUT_MS) { channel.await() } ?: return
+            opened = dc
             withTimeoutOrNull(OPEN_TIMEOUT_MS) {
                 while (dc.state() != DataChannel.State.OPEN) delay(50)
             } ?: return
@@ -133,16 +140,16 @@ class LiveResponder(
                 if (!dc.send(DataChannel.Buffer(ByteBuffer.wrap(jpeg, offset, end - offset), true))) return
                 offset = end
             }
-            // Give the last pieces time to arrive; the parent closes the connection when it has them.
-            withTimeoutOrNull(DELIVERY_TIMEOUT_MS) { LiveCall.waitUntilGone(events) }
-            runCatching { dc.close() }
-            runCatching { dc.dispose() }
-        } finally {
-            withContext(NonCancellable) {
-                runCatching { peer?.close() }
-                runCatching { peer?.dispose() }
-                runCatching { factory.dispose() }
+            // Give the last pieces time to arrive; the parent closes the connection when it has
+            // them. Stop as soon as everything is sent and the parent is gone.
+            withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
+                while (dc.bufferedAmount() > 0) delay(50)
+                LiveCall.waitUntilGone(events)
             }
+        } finally {
+            val dc = opened
+            val pc = peer
+            LiveRtc.release({ dc?.close() }, { dc?.dispose() }, { pc?.close() }, { pc?.dispose() })
         }
     }
 
@@ -151,43 +158,44 @@ class LiveResponder(
             PackageManager.PERMISSION_GRANTED
         if (!allowed) return signal.reply(familyId, childUid, request.sid, error = LiveErrors.NO_MIC)
 
-        val factory = LiveRtc.factory(context)
         val events = LiveRtc.Events()
         var peer: PeerConnection? = null
         var source: AudioSource? = null
         var track: AudioTrack? = null
         try {
-            val pc: PeerConnection = factory.createPeerConnection(LiveRtc.configuration(), events) ?: error("no connection")
+            val pc = LiveRtc.newPeer(context, events)
             peer = pc
-            pc.awaitSetRemote(SessionDescription(SessionDescription.Type.OFFER, request.offer))
-            val audioSource: AudioSource = factory.createAudioSource(MediaConstraints())
-            source = audioSource
-            val audioTrack: AudioTrack = factory.createAudioTrack("mic", audioSource)
-            track = audioTrack
-            // Takes the slot the parent offered for receiving sound.
-            pc.addTrack(audioTrack, listOf("live"))
+            LiveRtc.step("set offer") { pc.awaitSetRemote(SessionDescription(SessionDescription.Type.OFFER, request.offer)) }
+            val factory = LiveRtc.sharedFactory(context)
+            LiveRtc.onRtcThread("microphone") {
+                val audioSource: AudioSource = factory.createAudioSource(MediaConstraints())
+                source = audioSource
+                val audioTrack: AudioTrack = factory.createAudioTrack("mic", audioSource)
+                track = audioTrack
+                // Takes the slot the parent offered for receiving sound.
+                pc.addTrack(audioTrack, listOf("live"))
+            }
             answer(pc, events, request, remoteSet = true)
             withTimeoutOrNull(LiveCall.CONNECT_TIMEOUT_MS) { events.connected.await() } ?: return
             withTimeoutOrNull(LiveCall.MAX_LISTEN_MS) { LiveCall.waitUntilGone(events) }
         } finally {
-            withContext(NonCancellable) {
-                runCatching { peer?.close() }
-                runCatching { track?.dispose() }
-                runCatching { source?.dispose() }
-                runCatching { peer?.dispose() }
-                runCatching { factory.dispose() }
-            }
+            val pc = peer
+            val t = track
+            val src = source
+            LiveRtc.release({ pc?.close() }, { t?.dispose() }, { src?.dispose() }, { pc?.dispose() })
         }
     }
 
     /** Accepts the parent's offer and sends this phone's connection details back. */
     private suspend fun answer(peer: PeerConnection, events: LiveRtc.Events, request: LiveRequest, remoteSet: Boolean = false) {
-        if (!remoteSet) peer.awaitSetRemote(SessionDescription(SessionDescription.Type.OFFER, request.offer))
-        val answer = peer.awaitAnswer()
-        peer.awaitSetLocal(answer)
+        if (!remoteSet) {
+            LiveRtc.step("set offer") { peer.awaitSetRemote(SessionDescription(SessionDescription.Type.OFFER, request.offer)) }
+        }
+        val answer = LiveRtc.step("answer") { peer.awaitAnswer() }
+        LiveRtc.step("set answer") { peer.awaitSetLocal(answer) }
         LiveRtc.awaitGathering(events)
-        val full = peer.localDescription?.description ?: answer.description
-        signal.reply(familyId, childUid, request.sid, answer = full)
+        val full = LiveRtc.onRtcThread("answer details") { peer.localDescription?.description } ?: answer.description
+        LiveRtc.step("reply") { signal.reply(familyId, childUid, request.sid, answer = full) }
     }
 
     private fun text(json: JSONObject): DataChannel.Buffer =
@@ -196,7 +204,10 @@ class LiveResponder(
     companion object {
         /** A parent waits [LiveCall.ANSWER_TIMEOUT_MS]; a little more allows for clocks that differ. */
         const val MAX_REQUEST_AGE_MS = 90_000L
+        private const val TAG = "LiveResponder"
         private const val RETRY_MS = 10_000L
+        /** How long a new session waits for the one before it to let go. */
+        private const val PREVIOUS_END_MS = 3_000L
         private const val OPEN_TIMEOUT_MS = 20_000L
         private const val DELIVERY_TIMEOUT_MS = 15_000L
         /** Wide enough to read, small enough to arrive quickly over mobile data. */
