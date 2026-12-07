@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mcbane23.parentalcontrol.ChildTab
+import com.mcbane23.parentalcontrol.live.LiveKind
 import com.mcbane23.parentalcontrol.data.Alert
 import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppGroups
@@ -157,9 +158,12 @@ fun ChildDetailScreen(
     onSetPush: (PushSettings) -> Unit,
     /** The new name for this child phone. */
     onRename: (String) -> Unit,
+    /** For a live screenshot or listening. Null in the demo, where nothing is sent. */
+    liveTarget: LiveTarget?,
     onBack: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<Editing?>(null) }
+    var live by remember { mutableStateOf<LiveKind?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var notificationFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var activityKind by rememberSaveable { mutableStateOf(ActivityKind.ALL) }
@@ -208,6 +212,7 @@ fun ChildDetailScreen(
                         item { StatusCard(status) }
                     }
                     item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                    item { LiveCard(child.name, status, canManage, onStart = { live = it }) }
                     item { HistoryCard(history, today) }
                 }
                 ChildTab.APPS -> {
@@ -387,6 +392,10 @@ fun ChildDetailScreen(
             }
         },
     )
+
+    live?.let { kind ->
+        LiveDialog(kind, liveTarget, demo, child.name, onDismiss = { live = null })
+    }
 
     when (val target = editing) {
         null -> Unit
@@ -1004,6 +1013,13 @@ private fun PermissionsCard(status: DeviceStatus?) {
                     StatusChip(
                         if (status.notificationAccess) "On" else "Off",
                         if (status.notificationAccess) Tone.Good else Tone.Neutral,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Microphone", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    StatusChip(
+                        if (status.microphoneAccess) "On" else "Off",
+                        if (status.microphoneAccess) Tone.Good else Tone.Neutral,
                     )
                 }
                 Text(

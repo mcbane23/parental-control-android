@@ -216,6 +216,11 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         demo = state.demo,
                         onSetPush = viewModel::setPushSettings,
                         onRename = viewModel::renameChild,
+                        liveTarget = if (state.demo) null else LiveTarget(
+                            familyId = screen.family.id,
+                            myUid = screen.myUid,
+                            childUid = screen.child.uid,
+                        ),
                         onBack = viewModel::closeChild,
                     ) }
                     is Screen.ChildZones -> ZonesScreen(

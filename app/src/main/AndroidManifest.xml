@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Child phones, optional: lets a parent listen in live (see live/LiveRtc.kt). Asked for
+         in the child phone's setup, never on a parent's phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Parent phones: plays the child phone's sound through the loudspeaker while listening. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Granted by the person in Settings > Usage access, not at install time. -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
