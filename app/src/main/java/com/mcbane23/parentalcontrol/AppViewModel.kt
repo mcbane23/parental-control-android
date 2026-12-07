@@ -110,6 +110,11 @@ data class UiState(
     val push: PushSettings = PushSettings(),
     /** On a parent's phone: the child being looked at. On a child's phone: this phone. */
     val childStatus: DeviceStatus? = null,
+    /**
+     * On a parent's phone: the child's report has been read at least once, so a missing
+     * [childStatus] really means the phone has not reported yet and is not just loading.
+     */
+    val childLoaded: Boolean = false,
     /** The app list as last reported, and the day it belongs to. See [UsageHistory.appsOn]. */
     val childUsage: UsageReport = UsageReport(),
     /** Usage per day, oldest first. */
@@ -419,7 +424,9 @@ class AppViewModel(
 
     fun closeChild() {
         val detail = _state.value.screen as? Screen.ChildDetail ?: return
-        stopWatchingChild()
+        // The child's data stays until the next child is opened: the screen is still fading
+        // out, and emptied it would flash "No data yet" and other empty messages.
+        stopWatchingChild(clear = false)
         _state.update { it.copy(screen = Screen.ParentHome(detail.family, detail.myUid)) }
     }
 
@@ -723,7 +730,7 @@ class AppViewModel(
                 launch {
                     devices.status(familyId, childUid)
                         .catch { e -> _state.update { it.copy(error = e.message) } }
-                        .collect { status -> _state.update { it.copy(childStatus = status) } }
+                        .collect { status -> _state.update { it.copy(childStatus = status, childLoaded = true) } }
                 }
                 launch {
                     devices.location(familyId, childUid)
@@ -787,12 +794,13 @@ class AppViewModel(
         }
     }
 
-    private fun stopWatchingChild() {
+    private fun stopWatchingChild(clear: Boolean = true) {
         removalJob?.cancel()
         removalJob = null
         childJob?.cancel()
         childJob = null
-        _state.update { it.copy(childStatus = null, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings(), childContentSettings = ContentSettings()) }
+        if (!clear) return
+        _state.update { it.copy(childStatus = null, childLoaded = false, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings(), childContentSettings = ContentSettings()) }
     }
 
     /**
@@ -826,6 +834,7 @@ class AppViewModel(
         _state.update {
             it.copy(
                 childStatus = child.status,
+                childLoaded = true,
                 childUsage = UsageReport(child.status.day, child.apps),
                 childHistory = child.history,
                 childRules = child.rules,

@@ -191,6 +191,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                             state.members.firstOrNull { it.uid == screen.myUid }?.fullControl == true,
                         // A report from an earlier day says nothing about today's time.
                         status = state.childStatus?.let { UsageHistory.statusOn(it, today) },
+                        loaded = state.childLoaded,
                         apps = UsageHistory.appsOn(state.childUsage, today),
                         reportedToday = state.childStatus?.let { UsageHistory.isCurrent(it.day, today) } != false,
                         history = state.childHistory,

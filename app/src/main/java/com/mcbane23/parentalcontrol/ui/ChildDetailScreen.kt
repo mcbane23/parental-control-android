@@ -125,6 +125,8 @@ fun ChildDetailScreen(
     onSelectTab: (ChildTab) -> Unit,
     canManage: Boolean,
     status: DeviceStatus?,
+    /** False until the child's report has been read, while nothing may be called missing yet. */
+    loaded: Boolean,
     apps: List<AppUsage>,
     /** False when the phone's last report is from an earlier day, so today's times are all zero. */
     reportedToday: Boolean,
@@ -213,7 +215,7 @@ fun ChildDetailScreen(
             when (tab) {
                 ChildTab.OVERVIEW -> {
                     // Only said when something is wrong: the calm case needs no card.
-                    if (status == null || DeviceHealth.failed(status).isNotEmpty()) {
+                    if (loaded && (status == null || DeviceHealth.failed(status).isNotEmpty())) {
                         item { StatusCard(status) }
                     }
                     item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
@@ -222,7 +224,7 @@ fun ChildDetailScreen(
                 }
                 ChildTab.APPS -> {
                     if (apps.isEmpty()) {
-                        item {
+                        if (loaded) item {
                             EmptyState(
                                 icon = Icons.Filled.Menu,
                                 title = "No apps yet",
@@ -246,7 +248,7 @@ fun ChildDetailScreen(
                 }
                 ChildTab.NOTIFICATIONS -> {
                     item(key = "activity:kinds") { ActivityKinds(activityKind, onSelect = { activityKind = it }) }
-                    when (activityKind) {
+                    if (loaded) when (activityKind) {
                         ActivityKind.ALL -> activityTimeline(
                             notifications = shownNotifications,
                             alerts = alerts,
@@ -268,7 +270,7 @@ fun ChildDetailScreen(
                     item { SectionHeader("Device settings") }
                     item { NameCard(child.name, onEdit = if (canManage) ({ editing = Editing.Name }) else null) }
                     item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
-                    item { PermissionsCard(status) }
+                    item { PermissionsCard(status, loaded) }
                 }
             }
         },
@@ -1012,13 +1014,13 @@ private fun NameDialog(current: String, onDismiss: () -> Unit, onSave: (String) 
 
 /** Everything the child phone needs switched on, one line each, as it last reported. */
 @Composable
-private fun PermissionsCard(status: DeviceStatus?) {
+private fun PermissionsCard(status: DeviceStatus?, loaded: Boolean) {
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CardHeader(Icons.Filled.Lock, "On the child's phone")
             if (status == null) {
                 Text(
-                    "No data yet. Open the app on the child's phone and finish its setup.",
+                    if (loaded) "No data yet. Open the app on the child's phone and finish its setup." else "Loading…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
