@@ -3,6 +3,7 @@ package com.mcbane23.parentalcontrol.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -195,223 +196,225 @@ fun ChildDetailScreen(
     )
     val here = location?.let { Zones.at(zones, it.latitude, it.longitude) }
 
-    AdaptivePanes(
-        header = {
-            ChildHeader(
-                child = child,
-                children = children,
-                onSwitchChild = onSwitchChild,
-                lastSeenMillis = status?.lastSeenMillis ?: 0L,
-                deviceOpen = tab == ChildTab.DEVICE,
-                // The arrow does what the back button does.
-                onBack = goBack,
-                onOpenDevice = { onSelectTab(if (tab == ChildTab.DEVICE) ChildTab.OVERVIEW else ChildTab.DEVICE) },
-            )
-        },
-        // The kind is part of the key so a change of filter starts the list from the top.
-        paneKey = tab to activityKind,
-        footer = { ChildTabs(tab, onSelectTab) },
-        first = {
-            when (tab) {
-                ChildTab.OVERVIEW -> {
-                    // Only said when something is wrong: the calm case needs no card.
-                    if (loaded && (status == null || DeviceHealth.failed(status).isNotEmpty())) {
-                        item { StatusCard(status) }
-                    }
-                    item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
-                    item { LiveCard(child.name, status, canManage, onStart = { live = it }) }
-                    item { HistoryCard(history, today) }
-                }
-                ChildTab.APPS -> {
-                    if (apps.isEmpty()) {
-                        if (loaded) item {
-                            EmptyState(
-                                icon = Icons.Filled.Menu,
-                                title = "No apps yet",
-                                body = "The app list appears after the child's phone has finished setup.",
-                            )
+    // The live viewer covers the whole child screen while it is open.
+    Box(Modifier.fillMaxSize()) {
+        AdaptivePanes(
+            header = {
+                ChildHeader(
+                    child = child,
+                    children = children,
+                    onSwitchChild = onSwitchChild,
+                    lastSeenMillis = status?.lastSeenMillis ?: 0L,
+                    deviceOpen = tab == ChildTab.DEVICE,
+                    // The arrow does what the back button does.
+                    onBack = goBack,
+                    onOpenDevice = { onSelectTab(if (tab == ChildTab.DEVICE) ChildTab.OVERVIEW else ChildTab.DEVICE) },
+                )
+            },
+            // The kind is part of the key so a change of filter starts the list from the top.
+            paneKey = tab to activityKind,
+            footer = { ChildTabs(tab, onSelectTab) },
+            first = {
+                when (tab) {
+                    ChildTab.OVERVIEW -> {
+                        // Only said when something is wrong: the calm case needs no card.
+                        if (loaded && (status == null || DeviceHealth.failed(status).isNotEmpty())) {
+                            item { StatusCard(status) }
                         }
-                    } else {
-                        item { SearchField(query, onChange = { query = it }) }
+                        item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                        item { LiveCard(child.name, status, canManage, onStart = { live = it }) }
+                        item { HistoryCard(history, today) }
                     }
-                    groupSection(
-                        group = null,
-                        limitMinutes = rules.dailyLimitMinutes,
-                        rules = rules,
-                        apps = apps,
-                        query = query,
-                        canManage = canManage,
-                        onEditGroup = { editing = Editing.DefaultLimit },
-                        onPickApps = { editing = Editing.GroupApps(null) },
-                        onEditApp = { editing = Editing.App(it) },
-                    )
-                }
-                ChildTab.NOTIFICATIONS -> {
-                    item(key = "activity:kinds") { ActivityKinds(activityKind, onSelect = { activityKind = it }) }
-                    if (loaded) when (activityKind) {
-                        ActivityKind.ALL -> activityTimeline(
-                            notifications = shownNotifications,
-                            alerts = alerts,
-                            onOpen = { editing = Editing.Notification(it) },
-                        )
-                        ActivityKind.NOTIFICATIONS -> notificationList(
-                            notifications = shownNotifications,
-                            filter = notificationFilter,
-                            onFilter = { notificationFilter = it },
-                            onOpen = { editing = Editing.Notification(it) },
-                        )
-                        ActivityKind.ALERTS -> item(key = "activity:alerts") { AlertsCard(alerts, title = "Alerts") }
-                    }
-                }
-                ChildTab.LOCATION -> {
-                    item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones) }
-                }
-                ChildTab.DEVICE -> {
-                    item { SectionHeader("Device settings") }
-                    item { NameCard(child.name, onEdit = if (canManage) ({ editing = Editing.Name }) else null) }
-                    item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
-                    item { PermissionsCard(status, loaded) }
-                }
-            }
-        },
-        second = {
-            when (tab) {
-                ChildTab.OVERVIEW -> {
-                    item { WhereCard(location, here, onOpen = { onSelectTab(ChildTab.LOCATION) }) }
-                    item {
-                        AlertsCard(alerts, title = "Latest alerts", max = OVERVIEW_ALERTS) {
-                            if (alerts.size > OVERVIEW_ALERTS) {
-                                TextButton(
-                                    onClick = {
-                                        activityKind = ActivityKind.ALERTS
-                                        onSelectTab(ChildTab.NOTIFICATIONS)
-                                    },
-                                ) { Text("See all") }
+                    ChildTab.APPS -> {
+                        if (apps.isEmpty()) {
+                            if (loaded) item {
+                                EmptyState(
+                                    icon = Icons.Filled.Menu,
+                                    title = "No apps yet",
+                                    body = "The app list appears after the child's phone has finished setup.",
+                                )
                             }
+                        } else {
+                            item { SearchField(query, onChange = { query = it }) }
                         }
-                    }
-                }
-                ChildTab.APPS -> {
-                    rules.groups.forEach { group ->
                         groupSection(
-                            group = group.id,
-                            limitMinutes = group.limitMinutes,
+                            group = null,
+                            limitMinutes = rules.dailyLimitMinutes,
                             rules = rules,
                             apps = apps,
                             query = query,
                             canManage = canManage,
-                            onEditGroup = { editing = Editing.Group(group) },
-                            onPickApps = { editing = Editing.GroupApps(group.id) },
+                            onEditGroup = { editing = Editing.DefaultLimit },
+                            onPickApps = { editing = Editing.GroupApps(null) },
                             onEditApp = { editing = Editing.App(it) },
                         )
                     }
-                    groupSection(
-                        group = AppGroups.ALWAYS,
-                        limitMinutes = null,
-                        rules = rules,
-                        apps = apps,
-                        query = query,
-                        canManage = canManage,
-                        onEditGroup = null,
-                        onPickApps = { editing = Editing.GroupApps(AppGroups.ALWAYS) },
-                        onEditApp = { editing = Editing.App(it) },
-                    )
-                    if (query.isNotBlank() && apps.none { matches(it, query) }) {
-                        item {
-                            Text(
-                                "No app matches \"${query.trim()}\".",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(4.dp),
+                    ChildTab.NOTIFICATIONS -> {
+                        item(key = "activity:kinds") { ActivityKinds(activityKind, onSelect = { activityKind = it }) }
+                        if (loaded) when (activityKind) {
+                            ActivityKind.ALL -> activityTimeline(
+                                notifications = shownNotifications,
+                                alerts = alerts,
+                                onOpen = { editing = Editing.Notification(it) },
                             )
+                            ActivityKind.NOTIFICATIONS -> notificationList(
+                                notifications = shownNotifications,
+                                filter = notificationFilter,
+                                onFilter = { notificationFilter = it },
+                                onOpen = { editing = Editing.Notification(it) },
+                            )
+                            ActivityKind.ALERTS -> item(key = "activity:alerts") { AlertsCard(alerts, title = "Alerts") }
                         }
                     }
-                    if (canManage && query.isBlank() && rules.groups.size < AppGroups.MAX_GROUPS) {
+                    ChildTab.LOCATION -> {
+                        item { LocationCard(child.name, location, canManage, busy, onRefreshLocation, zones) }
+                    }
+                    ChildTab.DEVICE -> {
+                        item { SectionHeader("Device settings") }
+                        item { NameCard(child.name, onEdit = if (canManage) ({ editing = Editing.Name }) else null) }
+                        item { ProtectionCard(rules, canManage, busy, onSetRequireMobileData, onSetParentPin) }
+                        item { PermissionsCard(status, loaded) }
+                    }
+                }
+            },
+            second = {
+                when (tab) {
+                    ChildTab.OVERVIEW -> {
+                        item { WhereCard(location, here, onOpen = { onSelectTab(ChildTab.LOCATION) }) }
                         item {
-                            OutlinedButton(
-                                onClick = { editing = Editing.Group(null) },
-                                shape = PillShape,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Add group")
+                            AlertsCard(alerts, title = "Latest alerts", max = OVERVIEW_ALERTS) {
+                                if (alerts.size > OVERVIEW_ALERTS) {
+                                    TextButton(
+                                        onClick = {
+                                            activityKind = ActivityKind.ALERTS
+                                            onSelectTab(ChildTab.NOTIFICATIONS)
+                                        },
+                                    ) { Text("See all") }
+                                }
                             }
                         }
                     }
-                }
-                // What decides which notifications arrive, under the list they belong to.
-                ChildTab.NOTIFICATIONS -> {
-                    item(key = "activity:settings") { SectionHeader("Activity settings") }
-                    notificationControls(
-                        childName = child.name,
-                        accessOn = status?.notificationAccess != false,
-                        apps = notificationApps,
-                        canManage = canManage,
-                        push = push,
-                        demo = demo,
-                        busy = busy,
-                        onSetPush = onSetPush,
-                        onChooseApps = { editing = Editing.AppSwitches },
-                    )
-                    item(key = "activity:content") {
-                        ContentFilterCard(
-                            childName = child.name,
-                            settings = contentSettings,
+                    ChildTab.APPS -> {
+                        rules.groups.forEach { group ->
+                            groupSection(
+                                group = group.id,
+                                limitMinutes = group.limitMinutes,
+                                rules = rules,
+                                apps = apps,
+                                query = query,
+                                canManage = canManage,
+                                onEditGroup = { editing = Editing.Group(group) },
+                                onPickApps = { editing = Editing.GroupApps(group.id) },
+                                onEditApp = { editing = Editing.App(it) },
+                            )
+                        }
+                        groupSection(
+                            group = AppGroups.ALWAYS,
+                            limitMinutes = null,
+                            rules = rules,
+                            apps = apps,
+                            query = query,
                             canManage = canManage,
-                            busy = busy,
-                            onChange = onSetContentSettings,
-                            onEditWords = { editing = Editing.ContentWords },
+                            onEditGroup = null,
+                            onPickApps = { editing = Editing.GroupApps(AppGroups.ALWAYS) },
+                            onEditApp = { editing = Editing.App(it) },
                         )
-                    }
-                }
-                ChildTab.LOCATION -> {
-                    item {
-                        SectionHeader("Zones") {
-                            if (zones.isNotEmpty()) {
-                                TextButton(onClick = { onOpenZones(null) }) { Text("All on the map") }
+                        if (query.isNotBlank() && apps.none { matches(it, query) }) {
+                            item {
+                                Text(
+                                    "No app matches \"${query.trim()}\".",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(4.dp),
+                                )
+                            }
+                        }
+                        if (canManage && query.isBlank() && rules.groups.size < AppGroups.MAX_GROUPS) {
+                            item {
+                                OutlinedButton(
+                                    onClick = { editing = Editing.Group(null) },
+                                    shape = PillShape,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Add group")
+                                }
                             }
                         }
                     }
-                    if (zones.isEmpty()) {
-                        item {
-                            Text(
-                                if (canManage) {
-                                    "Add a zone such as home or school. You are notified when ${child.name} arrives there or leaves."
-                                } else {
-                                    "No zones yet. A parent with full control can add them."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp),
+                    // What decides which notifications arrive, under the list they belong to.
+                    ChildTab.NOTIFICATIONS -> {
+                        item(key = "activity:settings") { SectionHeader("Activity settings") }
+                        notificationControls(
+                            childName = child.name,
+                            accessOn = status?.notificationAccess != false,
+                            apps = notificationApps,
+                            canManage = canManage,
+                            push = push,
+                            demo = demo,
+                            busy = busy,
+                            onSetPush = onSetPush,
+                            onChooseApps = { editing = Editing.AppSwitches },
+                        )
+                        item(key = "activity:content") {
+                            ContentFilterCard(
+                                childName = child.name,
+                                settings = contentSettings,
+                                canManage = canManage,
+                                busy = busy,
+                                onChange = onSetContentSettings,
+                                onEditWords = { editing = Editing.ContentWords },
                             )
                         }
                     }
-                    items(zones, key = { "zone:${it.id}" }) { zone ->
-                        ZoneRow(zone, isHere = zone.id == here?.id, onClick = if (canManage) ({ onOpenZones(zone.id) }) else null)
-                    }
-                    if (canManage && zones.size < Zones.MAX_ZONES) {
+                    ChildTab.LOCATION -> {
                         item {
-                            OutlinedButton(
-                                onClick = { onOpenZones("") },
-                                enabled = !busy,
-                                shape = PillShape,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Add zone")
+                            SectionHeader("Zones") {
+                                if (zones.isNotEmpty()) {
+                                    TextButton(onClick = { onOpenZones(null) }) { Text("All on the map") }
+                                }
+                            }
+                        }
+                        if (zones.isEmpty()) {
+                            item {
+                                Text(
+                                    if (canManage) {
+                                        "Add a zone such as home or school. You are notified when ${child.name} arrives there or leaves."
+                                    } else {
+                                        "No zones yet. A parent with full control can add them."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+                        }
+                        items(zones, key = { "zone:${it.id}" }) { zone ->
+                            ZoneRow(zone, isHere = zone.id == here?.id, onClick = if (canManage) ({ onOpenZones(zone.id) }) else null)
+                        }
+                        if (canManage && zones.size < Zones.MAX_ZONES) {
+                            item {
+                                OutlinedButton(
+                                    onClick = { onOpenZones("") },
+                                    enabled = !busy,
+                                    shape = PillShape,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Add zone")
+                                }
                             }
                         }
                     }
+                    ChildTab.DEVICE -> Unit
                 }
-                ChildTab.DEVICE -> Unit
-            }
-        },
-    )
-
-    live?.let { kind ->
-        LiveDialog(kind, liveTarget, demo, child.name, onDismiss = { live = null })
+            },
+        )
+        live?.let { kind ->
+            LiveViewer(kind, liveTarget, demo, child.name, onDismiss = { live = null })
+        }
     }
 
     when (val target = editing) {
