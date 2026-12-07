@@ -4,17 +4,21 @@ import android.accessibilityservice.AccessibilityService
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.RequiresApi
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -28,6 +32,7 @@ import com.mcbane23.parentalcontrol.data.FamilyRepository
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.RuleEngine
 import com.mcbane23.parentalcontrol.data.SettingsGuard
+import com.mcbane23.parentalcontrol.live.LiveSignal
 import com.mcbane23.parentalcontrol.ui.BlockMessage
 import com.mcbane23.parentalcontrol.ui.DEFAULT_GROUP_NAME
 import kotlinx.coroutines.CancellationException
@@ -40,7 +45,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Runs on the child phone for as long as the accessibility permission is granted.
@@ -185,6 +193,32 @@ class GuardAccessibilityService : AccessibilityService() {
         if (System.currentTimeMillis() - lastReportAt >= REPORT_MS) report()
     }
 
+    /** The whole screen as it is now, as a normal bitmap. Android 11 and newer. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun screenshot(): Bitmap = suspendCancellableCoroutine { cont ->
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            mainExecutor,
+            object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val buffer = result.hardwareBuffer
+                    val copy = runCatching {
+                        val hardware = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                        val software = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                        hardware?.recycle()
+                        software
+                    }.getOrNull()
+                    buffer.close()
+                    if (copy != null) cont.resume(copy) else cont.resumeWithException(ScreenshotFailed(-1))
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    cont.resumeWithException(ScreenshotFailed(errorCode))
+                }
+            },
+        )
+    }
+
     private fun screenOn(): Boolean = getSystemService(PowerManager::class.java).isInteractive
 
     /** Finds out which family this phone belongs to and starts listening for rule changes. */
@@ -203,6 +237,17 @@ class GuardAccessibilityService : AccessibilityService() {
         refreshApps()
         familyJob?.cancel()
         familyJob = scope.launch {
+            // A parent asking for a screenshot or to listen in.
+            LiveResponder(
+                context = this@GuardAccessibilityService,
+                scope = this,
+                signal = LiveSignal(db),
+                familyId = profile.familyId,
+                childUid = profile.uid,
+                capture = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) screenshot() else throw ScreenshotFailed(-2)
+                },
+            ).start()
             launch {
                 // A listener that fails is closed for good, and the rules would silently stay as
                 // they were at that moment. Keep the last known rules and listen again.

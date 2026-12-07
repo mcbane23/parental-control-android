@@ -1,5 +1,9 @@
 package com.mcbane23.parentalcontrol.data
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import java.time.LocalDate
 
 /** Everything the demo shows about one made-up child phone. */
@@ -225,4 +229,41 @@ object Demo {
             pinHash = if (set) "demo" else null,
             pinLength = if (set) 4 else null,
         )
+
+    /**
+     * A made-up screenshot for the demo: a home screen with a few app tiles. Drawn here
+     * because the demo has no child phone to take one.
+     */
+    fun screenshot(childName: String): Bitmap {
+        val width = 540
+        val height = 1170
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = 0xFF3D3A6B.toInt()
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        paint.color = 0xFF6C63C9.toInt()
+        canvas.drawCircle(width * 0.85f, height * 0.18f, 220f, paint)
+        paint.color = 0xFFFFFFFF.toInt()
+        paint.textSize = 28f
+        canvas.drawText("12:41", 28f, 44f, paint)
+        paint.textSize = 96f
+        canvas.drawText("12:41", 40f, 260f, paint)
+        paint.textSize = 30f
+        canvas.drawText("$childName's phone (demo)", 44f, 310f, paint)
+        val colors = listOf(0xFFEF6C61, 0xFF5DB37E, 0xFF4F8FE8, 0xFFF2B84B, 0xFFA16AE8, 0xFF47B8C9, 0xFFE87FB0, 0xFF8A8F99)
+        val tile = 96f
+        val gap = (width - 4 * tile) / 5
+        colors.forEachIndexed { i, color ->
+            val col = i % 4
+            val row = i / 4
+            val left = gap + col * (tile + gap)
+            val top = 760f + row * (tile + 70f)
+            paint.color = color.toInt()
+            canvas.drawRoundRect(RectF(left, top, left + tile, top + tile), 28f, 28f, paint)
+        }
+        paint.color = 0x55FFFFFF
+        canvas.drawRoundRect(RectF(40f, 1060f, width - 40f, 1124f), 32f, 32f, paint)
+        return bitmap
+    }
 }

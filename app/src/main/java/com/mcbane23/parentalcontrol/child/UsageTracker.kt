@@ -1,15 +1,18 @@
 package com.mcbane23.parentalcontrol.child
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import android.telecom.TelecomManager
+import androidx.core.content.ContextCompat
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.DeviceStatus
@@ -164,6 +167,8 @@ object UsageTracker {
             mobileData = Connectivity.read(context).mobileDataUsable,
             locationOn = LocationPermissions.isSwitchedOn(context),
             notificationAccess = NotificationWatchService.hasAccess(context),
+            microphoneAccess = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
         )
         val list = counted.map { AppUsage(it, apps.getValue(it), usage[it] ?: 0L) }
         return Snapshot(status, list, usage)

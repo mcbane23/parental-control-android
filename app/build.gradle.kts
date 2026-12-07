@@ -15,8 +15,14 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.21.0"
+        versionCode = 38
+        versionName = "0.22.0"
+
+        // Every phone in the family is ARM. Leaving out the emulator builds of the WebRTC
+        // library keeps the app much smaller.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     // Debug builds, local or on GitHub, are signed with the debug key kept in the repository.
@@ -92,6 +98,8 @@ dependencies {
     // Google's own scanner screen, which needs no camera permission in this app.
     implementation(libs.play.services.code.scanner)
     implementation(libs.zxing.core)
+    // Direct phone-to-phone connection for live screenshots and listening.
+    implementation(libs.webrtc)
 
     testImplementation(libs.junit)
 }
