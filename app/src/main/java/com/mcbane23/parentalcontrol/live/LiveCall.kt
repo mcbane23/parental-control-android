@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -43,6 +44,8 @@ sealed interface LiveState {
         NO_MIC,
         SCREENSHOT_FAILED,
         TIME_UP,
+        /** A step of setting up the connection never finished; detail names it. */
+        STALLED,
         OTHER,
     }
 }
@@ -61,7 +64,6 @@ class LiveCall(
     private val kind: LiveKind,
 ) {
     suspend fun connect(onState: (LiveState) -> Unit) {
-        val factory = LiveRtc.factory(context)
         val events = LiveRtc.Events()
         var peer: PeerConnection? = null
         var channel: DataChannel? = null
@@ -69,32 +71,34 @@ class LiveCall(
         var audio: SpeakerRoute? = null
         try {
             onState(LiveState.Working(LiveState.Step.ASKING))
-            val pc: PeerConnection = factory.createPeerConnection(LiveRtc.configuration(), events)
-                ?: return onState(LiveState.Failed(LiveState.Reason.OTHER, "no connection"))
+            val pc = LiveRtc.newPeer(context, events)
             peer = pc
             val picture = CompletableDeferred<ByteArray>()
             val pictureError = CompletableDeferred<String>()
-            when (kind) {
-                LiveKind.SCREENSHOT -> {
-                    val dc: DataChannel = pc.createDataChannel("screenshot", DataChannel.Init().apply { ordered = true })
-                    channel = dc
-                    dc.registerObserver(PictureReceiver(picture, pictureError))
-                }
-                LiveKind.LISTEN -> {
-                    pc.addTransceiver(
-                        MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
-                        RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
-                    )
+            LiveRtc.onRtcThread("prepare") {
+                when (kind) {
+                    LiveKind.SCREENSHOT -> {
+                        val dc: DataChannel = pc.createDataChannel("screenshot", DataChannel.Init().apply { ordered = true })
+                        channel = dc
+                        dc.registerObserver(PictureReceiver(picture, pictureError))
+                    }
+                    LiveKind.LISTEN -> {
+                        pc.addTransceiver(
+                            MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
+                            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
+                        )
+                    }
                 }
             }
-            val offer = pc.awaitOffer()
-            pc.awaitSetLocal(offer)
+            val offer = LiveRtc.step("offer") { pc.awaitOffer() }
+            LiveRtc.step("set offer") { pc.awaitSetLocal(offer) }
             LiveRtc.awaitGathering(events)
-            val fullOffer = pc.localDescription?.description ?: offer.description
+            val fullOffer = LiveRtc.onRtcThread("offer details") { pc.localDescription?.description } ?: offer.description
 
+            // A new id every time, so an old answer can never be taken for this one.
             val id = UUID.randomUUID().toString()
             sid = id
-            signal.ask(familyId, childUid, id, kind, fullOffer, myUid)
+            LiveRtc.step("ask") { signal.ask(familyId, childUid, id, kind, fullOffer, myUid) }
             val reply = withTimeoutOrNull(ANSWER_TIMEOUT_MS) {
                 signal.replies(familyId, childUid).filterNotNull().first { it.sid == id }
             } ?: return onState(LiveState.Failed(LiveState.Reason.NO_ANSWER))
@@ -102,9 +106,15 @@ class LiveCall(
             val answer = reply.answer ?: return onState(LiveState.Failed(LiveState.Reason.OTHER, "empty answer"))
 
             onState(LiveState.Working(LiveState.Step.CONNECTING))
-            pc.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer))
-            withTimeoutOrNull(CONNECT_TIMEOUT_MS) { events.connected.await() }
-                ?: return onState(LiveState.Failed(LiveState.Reason.NO_DIRECT_CONNECTION))
+            LiveRtc.step("set answer") { pc.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, answer)) }
+            // Connected, failed, or out of time: whichever comes first.
+            val connected = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+                select<Boolean> {
+                    events.connected.onAwait { true }
+                    events.ended.onAwait { false }
+                }
+            } ?: false
+            if (!connected) return onState(LiveState.Failed(LiveState.Reason.NO_DIRECT_CONNECTION))
 
             when (kind) {
                 LiveKind.SCREENSHOT -> {
@@ -129,16 +139,28 @@ class LiveCall(
                     onState(LiveState.Failed(if (ended == null) LiveState.Reason.TIME_UP else LiveState.Reason.LOST))
                 }
             }
+        } catch (e: LiveRtc.Stalled) {
+            onState(LiveState.Failed(LiveState.Reason.STALLED, e.step))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onState(LiveState.Failed(LiveState.Reason.OTHER, e.message))
         } finally {
-            withContext(NonCancellable) {
-                audio?.off()
-                runCatching { channel?.unregisterObserver() }
-                runCatching { channel?.close() }
-                runCatching { channel?.dispose() }
-                runCatching { peer?.close() }
-                runCatching { peer?.dispose() }
-                runCatching { factory.dispose() }
-                sid?.let { runCatching { signal.hangUp(familyId, childUid, it) } }
+            audio?.off()
+            // Closed in the background: the screen and the next session never wait for it.
+            val dc = channel
+            val pc = peer
+            LiveRtc.release(
+                { dc?.unregisterObserver() },
+                { dc?.close() },
+                { dc?.dispose() },
+                { pc?.close() },
+                { pc?.dispose() },
+            )
+            sid?.let { id ->
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(HANG_UP_TIMEOUT_MS) { runCatching { signal.hangUp(familyId, childUid, id) } }
+                }
             }
         }
     }
@@ -215,6 +237,7 @@ class LiveCall(
         /** The child phone has this long to answer, which it does only while it is online. */
         const val ANSWER_TIMEOUT_MS = 25_000L
         const val CONNECT_TIMEOUT_MS = 20_000L
+        private const val HANG_UP_TIMEOUT_MS = 5_000L
         const val PICTURE_TIMEOUT_MS = 30_000L
         /** Listening stops by itself after this long, on both phones. */
         const val MAX_LISTEN_MS = 30 * 60_000L
