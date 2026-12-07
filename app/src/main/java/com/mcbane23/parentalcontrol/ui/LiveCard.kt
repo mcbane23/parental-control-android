@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
@@ -47,8 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.google.firebase.firestore.FirebaseFirestore
 import com.mcbane23.parentalcontrol.data.Demo
 import com.mcbane23.parentalcontrol.data.DeviceStatus
@@ -114,7 +113,7 @@ fun LiveCard(childName: String, status: DeviceStatus?, canManage: Boolean, onSta
  * session on both phones. In the demo nothing is sent: a made-up screen is shown.
  */
 @Composable
-fun LiveDialog(kind: LiveKind, target: LiveTarget?, demo: Boolean, childName: String, onDismiss: () -> Unit) {
+fun LiveViewer(kind: LiveKind, target: LiveTarget?, demo: Boolean, childName: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var state by remember { mutableStateOf<LiveState>(LiveState.Working(LiveState.Step.ASKING)) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -150,63 +149,58 @@ fun LiveDialog(kind: LiveKind, target: LiveTarget?, demo: Boolean, childName: St
         onDispose { view.keepScreenOn = false }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        // The dialog draws behind the status and navigation bars and pads itself by their
-        // insets, so the buttons at the bottom are never hidden under the navigation bar.
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    if (kind == LiveKind.SCREENSHOT) "$childName's screen" else "Listening to $childName's phone",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                    when (val s = state) {
-                        is LiveState.Working -> Working(s.step, childName)
-                        is LiveState.Picture -> Image(
-                            bitmap = s.bitmap.asImageBitmap(),
-                            contentDescription = "Screenshot of $childName's phone",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        is LiveState.Listening -> Listening(s)
-                        is LiveState.Failed -> Message(failureText(s, childName, kind))
-                    }
-                }
-                val s = state
-                if (s is LiveState.Picture) {
-                    Text(
-                        "Taken at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(s.takenAtMillis))}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    // Back closes the viewer (and stops listening) before it leaves the child.
+    BackHandler(onBack = onDismiss)
+
+    // Drawn over the child's screen inside the app rather than as a Dialog window: the app's
+    // own layout already keeps clear of the status and navigation bars, which a separate
+    // dialog window did not do on every phone, so the buttons at the bottom were cut off.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                if (kind == LiveKind.SCREENSHOT) "$childName's screen" else "Listening to $childName's phone",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                when (val s = state) {
+                    is LiveState.Working -> Working(s.step, childName)
+                    is LiveState.Picture -> Image(
+                        bitmap = s.bitmap.asImageBitmap(),
+                        contentDescription = "Screenshot of $childName's phone",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    is LiveState.Listening -> Listening(s)
+                    is LiveState.Failed -> Message(failureText(s, childName, kind))
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (s is LiveState.Picture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !demo) {
-                        TextButton(onClick = { saveToGallery(context, s.bitmap, childName) }) { Text("Save") }
+            }
+            val s = state
+            if (s is LiveState.Picture) {
+                Text(
+                    "Taken at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(s.takenAtMillis))}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (s is LiveState.Picture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !demo) {
+                    TextButton(onClick = { saveToGallery(context, s.bitmap, childName) }) { Text("Save") }
+                }
+                if (s is LiveState.Picture || s is LiveState.Failed) {
+                    OutlinedButton(onClick = { attempt++ }, shape = PillShape) {
+                        Text(if (s is LiveState.Picture) "Take another" else "Try again")
                     }
-                    if (s is LiveState.Picture || s is LiveState.Failed) {
-                        OutlinedButton(onClick = { attempt++ }, shape = PillShape) {
-                            Text(if (s is LiveState.Picture) "Take another" else "Try again")
-                        }
-                    }
-                    Button(onClick = onDismiss, shape = PillShape) {
-                        Text(if (s is LiveState.Listening) "Stop" else "Close")
-                    }
+                }
+                Button(onClick = onDismiss, shape = PillShape) {
+                    Text(if (s is LiveState.Listening) "Stop" else "Close")
                 }
             }
         }
