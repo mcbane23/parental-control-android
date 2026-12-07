@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.mcbane23.parentalcontrol.data.Alert
+import com.mcbane23.parentalcontrol.data.AlertMessages
 import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.ParentPin
@@ -137,7 +138,7 @@ fun AlertsCard(
             CardHeader(Icons.Filled.Notifications, title, trailing = trailing)
             if (alerts.isEmpty()) {
                 Text(
-                    "Nothing to report. Zone arrivals, protection changes and PIN use show up here.",
+                    "Nothing to report. Zone arrivals, protection changes, PIN use and flagged content show up here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -161,4 +162,6 @@ fun describeAlert(alert: Alert): String = when (alert.type) {
     AlertType.ZONE_ENTER -> "Arrived at ${alert.zone ?: "a zone"}."
     AlertType.ZONE_EXIT -> "Left ${alert.zone ?: "a zone"}."
     AlertType.LOCATION_OFF -> "Location was switched off in the phone's settings."
+    AlertType.CONTENT_WORD -> AlertMessages.wordText(alert.word, alert.app ?: "an app", alert.excerpt)
+    AlertType.CONTENT_IMAGE -> AlertMessages.imageText(alert.app ?: "an app", alert.score)
 }

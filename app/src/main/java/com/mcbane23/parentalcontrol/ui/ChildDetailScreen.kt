@@ -71,6 +71,7 @@ import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildNotification
+import com.mcbane23.parentalcontrol.data.ContentSettings
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.DeviceCheck
@@ -101,6 +102,7 @@ private sealed interface Editing {
     data object Name : Editing
     /** The switches for the notifications of each app. */
     data object AppSwitches : Editing
+    data object ContentWords : Editing
     data class Notification(val item: ChildNotification) : Editing
 }
 
@@ -151,6 +153,9 @@ fun ChildDetailScreen(
     notificationSettings: NotificationSettings,
     /** Package name, and true to switch its notifications off. */
     onSetNotificationsMuted: (String, Boolean) -> Unit,
+    /** What the content filter on the child phone looks for. */
+    contentSettings: ContentSettings,
+    onSetContentSettings: (ContentSettings) -> Unit,
     /** This phone's own notification switches, for "Notify this phone". */
     push: PushSettings,
     demo: Boolean,
@@ -330,7 +335,7 @@ fun ChildDetailScreen(
                 }
                 // What decides which notifications arrive, under the list they belong to.
                 ChildTab.NOTIFICATIONS -> {
-                    item(key = "activity:settings") { SectionHeader("Notification settings") }
+                    item(key = "activity:settings") { SectionHeader("Activity settings") }
                     notificationControls(
                         childName = child.name,
                         accessOn = status?.notificationAccess != false,
@@ -342,6 +347,16 @@ fun ChildDetailScreen(
                         onSetPush = onSetPush,
                         onChooseApps = { editing = Editing.AppSwitches },
                     )
+                    item(key = "activity:content") {
+                        ContentFilterCard(
+                            childName = child.name,
+                            settings = contentSettings,
+                            canManage = canManage,
+                            busy = busy,
+                            onChange = onSetContentSettings,
+                            onEditWords = { editing = Editing.ContentWords },
+                        )
+                    }
                 }
                 ChildTab.LOCATION -> {
                     item {
@@ -397,6 +412,14 @@ fun ChildDetailScreen(
                 onRename(name)
                 editing = null
             },
+        )
+        Editing.ContentWords -> ContentWordsDialog(
+            settings = contentSettings,
+            onSave = { list ->
+                onSetContentSettings(contentSettings.copy(customWords = list))
+                editing = null
+            },
+            onDismiss = { editing = null },
         )
         Editing.AppSwitches -> NotificationAppsDialog(
             apps = notificationApps,
@@ -598,8 +621,8 @@ private fun LazyListScope.activityTimeline(
             EmptyState(
                 icon = Icons.Filled.Notifications,
                 title = "Nothing yet",
-                body = "Notifications that arrive on the child's phone, zone arrivals, protection changes " +
-                    "and PIN use show up here, newest first.",
+                body = "Notifications that arrive on the child's phone, zone arrivals, protection changes, " +
+                    "PIN use and flagged content show up here, newest first.",
             )
         }
         return

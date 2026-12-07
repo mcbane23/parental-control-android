@@ -15,8 +15,8 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.21.0"
+        versionCode = 38
+        versionName = "0.22.0"
     }
 
     // Debug builds, local or on GitHub, are signed with the debug key kept in the repository.
@@ -60,6 +60,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // The picture check's model is mapped straight from the APK, which needs it uncompressed.
+    androidResources {
+        noCompress += "tflite"
+    }
 }
 
 dependencies {
@@ -92,6 +96,9 @@ dependencies {
     // Google's own scanner screen, which needs no camera permission in this app.
     implementation(libs.play.services.code.scanner)
     implementation(libs.zxing.core)
+
+    // The content filter's picture check runs a small image model on the phone (child/NsfwModel.kt).
+    implementation(libs.litert)
 
     testImplementation(libs.junit)
 }

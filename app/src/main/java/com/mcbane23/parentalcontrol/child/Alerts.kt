@@ -43,14 +43,20 @@ object Alerts {
      * @param zone for the zone alerts: the name of the zone
      * @param minGapMs skip the alert when the same kind was already recorded this recently
      */
+    fun log(context: Context, type: AlertType, minGapMs: Long = 0L, zone: String? = null) =
+        record(context, Alert(type, System.currentTimeMillis(), zone), minGapMs)
+
+    /** An alert with more to say, such as the content alerts. Its time is replaced by now. */
+    fun log(context: Context, alert: Alert) = record(context, alert.copy(timeMillis = System.currentTimeMillis()), 0L)
+
     @Synchronized
-    fun log(context: Context, type: AlertType, minGapMs: Long = 0L, zone: String? = null) {
+    private fun record(context: Context, alert: Alert, minGapMs: Long) {
         val prefs = prefs(context)
-        val now = System.currentTimeMillis()
+        val now = alert.timeMillis
         val list = AlertLog.decode(prefs.getString(KEY_ALERTS, "").orEmpty())
-        val last = list.lastOrNull { it.type == type }
+        val last = list.lastOrNull { it.type == alert.type }
         if (minGapMs > 0 && last != null && now - last.timeMillis in 0 until minGapMs) return
-        val updated = AlertLog.add(list, Alert(type, now, zone))
+        val updated = AlertLog.add(list, alert)
         prefs.edit().putString(KEY_ALERTS, AlertLog.encode(updated)).apply()
 
         val family = prefs.getString(KEY_FAMILY, null) ?: return

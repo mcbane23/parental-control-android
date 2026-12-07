@@ -88,6 +88,15 @@ class GuardAccessibilityService : AccessibilityService() {
     private var pinPageMisses = 0
 
     private val overlay = BlockOverlay(this, onOk = ::blockAcknowledged, onOpenNetwork = ::openNetworkSettings)
+
+    private val content = ScreenContentWatcher(
+        service = this,
+        scope = scope,
+        skip = { pkg -> pkg in neutral || pkg in exempt || pkg in GUARDED_PACKAGES || pkg == packageName },
+        labelOf = { pkg -> apps[pkg] ?: pkg },
+        covered = { overlay.showing || pinOverlay.showing },
+        active = { familyId != null && screenOn() },
+    )
     private var recheckJob: Job? = null
     private var lastHomeAt = 0L
 
@@ -116,6 +125,7 @@ class GuardAccessibilityService : AccessibilityService() {
                 delay(TICK_MS)
             }
         }
+        content.start()
         // A much quicker look at the app in front, in case Android did not announce it.
         scope.launch {
             while (isActive) {
@@ -130,8 +140,12 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
+        if (event == null) return
+        val changed = event.packageName?.toString()
+        // The content filter hears about every change on screen; the rest only about new windows.
+        if (changed != null && familyId != null) runCatching { content.onChange(changed) }
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = changed ?: return
         lastEventPackage = pkg
         lastEventClass = event.className?.toString()
         // While the PIN pad is up, another app coming to the front means the screen it covered is gone.
@@ -162,6 +176,7 @@ class GuardAccessibilityService : AccessibilityService() {
         runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
         overlay.hide()
         pinOverlay.hide()
+        content.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -223,6 +238,17 @@ class GuardAccessibilityService : AccessibilityService() {
                 }
             }
             launch {
+                // What the content filter looks for. Like the rules: listen again after a failure.
+                while (isActive) {
+                    runCatching {
+                        repo.contentSettings(profile.familyId, profile.uid).collect {
+                            ContentGuard.update(this@GuardAccessibilityService, it)
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }
+                    delay(RULES_RETRY_MS)
+                }
+            }
+            launch {
                 // The family was deleted: the server says so, or the app's own screen noticed
                 // first and has already signed this phone out.
                 val families = FamilyRepository(auth, db)
@@ -266,6 +292,7 @@ class GuardAccessibilityService : AccessibilityService() {
         // Before the protection goes, or switching it off would be recorded as an alert.
         Alerts.forget(this)
         NotificationStore.forget(this)
+        ContentGuard.forget(this)
         runCatching {
             getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(this))
         }

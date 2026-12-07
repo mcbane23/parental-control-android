@@ -70,29 +70,59 @@ enum class AlertType {
     ZONE_EXIT,
     /** The phone's Location switch was turned off, so its position cannot be found. */
     LOCATION_OFF,
+    /** A word from the parent's list was on screen or in a notification. */
+    CONTENT_WORD,
+    /** The model in the app saw what looks like adult content on screen. */
+    CONTENT_IMAGE,
 }
 
-/** @param zone for the two zone alerts: the name of the zone */
-data class Alert(val type: AlertType, val timeMillis: Long, val zone: String? = null)
+/**
+ * @param zone for the two zone alerts: the name of the zone
+ * @param app for the content alerts: the name of the app it was seen in
+ * @param word for [AlertType.CONTENT_WORD]: the entry of the list that matched
+ * @param excerpt for [AlertType.CONTENT_WORD]: the text around the word
+ * @param score for [AlertType.CONTENT_IMAGE]: how sure the model was, in percent
+ */
+data class Alert(
+    val type: AlertType,
+    val timeMillis: Long,
+    val zone: String? = null,
+    val app: String? = null,
+    val word: String? = null,
+    val excerpt: String? = null,
+    val score: Int? = null,
+)
 
 /** The child phone keeps its latest alerts in one short list. */
 object AlertLog {
-    const val MAX = 30
+    const val MAX = 40
 
     fun add(list: List<Alert>, alert: Alert): List<Alert> = (list + alert).takeLast(MAX)
 
     fun encode(list: List<Alert>): String = list.joinToString(";") {
-        val zone = it.zone?.let(Zones::cleanName)
-        if (zone.isNullOrEmpty()) "${it.type.name}|${it.timeMillis}" else "${it.type.name}|${it.timeMillis}|$zone"
+        val zone = it.zone?.let(Zones::cleanName).orEmpty()
+        val extra = listOf(clean(it.app), clean(it.word), clean(it.excerpt), it.score?.toString().orEmpty())
+        if (extra.all { part -> part.isEmpty() }) {
+            if (zone.isEmpty()) "${it.type.name}|${it.timeMillis}" else "${it.type.name}|${it.timeMillis}|$zone"
+        } else {
+            (listOf(it.type.name, it.timeMillis.toString(), zone) + extra).joinToString("|")
+        }
     }
 
     fun decode(text: String): List<Alert> = text.split(';').mapNotNull { entry ->
         val parts = entry.split('|')
         val type = AlertType.entries.firstOrNull { it.name == parts.getOrNull(0) }
         val time = parts.getOrNull(1)?.toLongOrNull()
-        val zone = parts.getOrNull(2)?.takeIf { it.isNotEmpty() }
-        if (type != null && time != null) Alert(type, time, zone) else null
+        fun part(i: Int) = parts.getOrNull(i)?.takeIf { it.isNotEmpty() }
+        if (type != null && time != null) {
+            Alert(type, time, zone = part(2), app = part(3), word = part(4), excerpt = part(5), score = part(6)?.toIntOrNull())
+        } else {
+            null
+        }
     }
+
+    /** The separators of this list cannot be part of a text in it. */
+    private fun clean(text: String?): String = text.orEmpty().replace(Regex("[|;\\s]+"), " ").trim()
 }
 
 /** How the child phone is connected right now. */
