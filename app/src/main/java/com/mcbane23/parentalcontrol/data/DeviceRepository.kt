@@ -32,7 +32,8 @@ import kotlinx.coroutines.tasks.await
  *                              extraToday: { day, minutes: { key: n } },
  *                              groups: { id: { name, limitMinutes } }, requireMobileData,
  *                              pinSalt, pinHash, pinLength
- *  - settings/zones         -> zones: [ { id, name, lat, lng, radius } ]
+ *  - settings/zones         -> zones: [ { id, name, lat, lng, radius, shared } ], a shared zone
+ *                              is on every child phone of the family with the same id
  *  - settings/notifications -> muted: [ package ], the apps whose notifications are not collected
  *  - settings/content       -> words, images (switches), list: [ word ] (missing for the default
  *                              list), see [ContentSettings]
@@ -391,6 +392,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                     longitude = lng,
                     radiusMeters = ((fields["radius"] as? Number)?.toInt() ?: Zones.DEFAULT_RADIUS)
                         .coerceIn(Zones.MIN_RADIUS, Zones.MAX_RADIUS),
+                    shared = fields["shared"] == true,
                 )
             }
         }
@@ -406,6 +408,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                         "lat" to it.latitude,
                         "lng" to it.longitude,
                         "radius" to it.radiusMeters,
+                        "shared" to it.shared,
                     )
                 },
             ),

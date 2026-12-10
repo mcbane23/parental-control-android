@@ -249,8 +249,9 @@ class FamilyRepository(
      * On a parent's phone: adds the child phone that is showing [rawCode] to the family, as
      * [name]. One write creates its entries and uses up the code, so a code pairs one phone
      * once. Only parents with full control may do this; the security rules enforce it.
+     * Returns the child phone's uid.
      */
-    suspend fun pairChildDevice(familyId: String, rawCode: String, name: String) {
+    suspend fun pairChildDevice(familyId: String, rawCode: String, name: String): String {
         val code = PairingCodes.normalize(rawCode)
         if (!PairingCodes.isWellFormed(code)) {
             throw PairingException("The code should be ${PairingCodes.LENGTH} letters and digits.")
@@ -287,6 +288,7 @@ class FamilyRepository(
             if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
             throw PairingException("That code no longer works. Use the code the child's phone shows now.")
         }
+        return deviceUid
     }
 
     /** Creates a short-lived code that lets a second parent join the family. */

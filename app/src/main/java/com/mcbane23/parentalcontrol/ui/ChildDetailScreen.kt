@@ -1016,7 +1016,7 @@ private fun ZoneRow(zone: Zone, isHere: Boolean, onClick: (() -> Unit)?) {
             Column(Modifier.weight(1f)) {
                 Text(zone.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${zone.radiusMeters} m around the centre",
+                    zoneDetail(zone),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
