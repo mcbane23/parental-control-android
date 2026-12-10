@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -23,6 +23,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppGroups
@@ -59,44 +59,45 @@ fun GroupDialog(
     onDelete: () -> Unit,
 ) {
     var name by remember { mutableStateOf(group?.name.orEmpty()) }
-    var text by remember { mutableStateOf(group?.limitMinutes?.toString().orEmpty()) }
-    val minutes = text.toIntOrNull()?.takeIf { it in 1..1440 }
+    var minutes by remember { mutableStateOf(group?.limitMinutes ?: 60) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete && group != null) {
+        ConfirmDialog(
+            title = "Delete the group ${group.name}?",
+            text = "Its apps go back to the $DEFAULT_GROUP_NAME and count against that limit from now on.",
+            confirm = "Delete group",
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (group == null) "New group" else "Edit group") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(AppGroups.MAX_NAME_LENGTH) },
                     label = { Text("Name") },
                     singleLine = true,
                 )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
-                    label = { Text("Shared minutes per day") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                if (group != null) {
-                    Text(
-                        "Deleting the group moves its apps back to the default group.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text("Shared time per day", style = MaterialTheme.typography.labelLarge)
+                LimitPicker(minutes, onChange = { minutes = it })
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { if (minutes != null) onSave(name.trim(), minutes) },
-                enabled = minutes != null && name.isNotBlank(),
+                onClick = { onSave(name.trim(), minutes) },
+                enabled = name.isNotBlank(),
             ) { Text("Save") }
         },
         dismissButton = {
             Row {
-                if (group != null) TextButton(onClick = onDelete) { Text("Delete") }
+                if (group != null) TextButton(onClick = { confirmDelete = true }) { Text("Delete") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
@@ -118,8 +119,8 @@ fun AppRuleDialog(
 ) {
     var blocked by remember { mutableStateOf(rule.blocked) }
     var group by remember { mutableStateOf(RuleEngine.groupOf(app.packageName, rules)) }
-    var text by remember { mutableStateOf(rule.limitMinutes?.toString().orEmpty()) }
-    val minutes = text.toIntOrNull()?.takeIf { it in 1..1440 }
+    var ownLimit by remember { mutableStateOf(rule.limitMinutes != null) }
+    var minutes by remember { mutableStateOf(rule.limitMinutes ?: 30) }
     val options = buildList<Pair<String?, String>> {
         add(null to (rules.dailyLimitMinutes?.let { formatMinutes(it) } ?: "no limit"))
         rules.groups.forEach { add(it.id to formatMinutes(it.limitMinutes)) }
@@ -168,15 +169,24 @@ fun AppRuleDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
-                    label = { Text("Own limit, minutes per day") },
-                    supportingText = { Text("Optional. Leave empty to use only the group's limit.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.padding(top = 12.dp),
-                )
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = ownLimit, role = Role.Switch, onValueChange = { ownLimit = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Own limit", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "A limit for this app alone, inside its group's time.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = ownLimit, onCheckedChange = null)
+                }
+                if (ownLimit) LimitPicker(minutes, onChange = { minutes = it }, modifier = Modifier.padding(top = 8.dp))
                 // Only for the limit as it is saved: a new limit has to be saved first.
                 val savedLimit = rule.limitMinutes
                 if (onExtraToday != null && savedLimit != null && !rule.blocked) {
@@ -194,20 +204,9 @@ fun AppRuleDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = { onSave(blocked, group, minutes) },
-                enabled = text.isEmpty() || minutes != null,
-            ) { Text("Save") }
+            TextButton(onClick = { onSave(blocked, group, minutes.takeIf { ownLimit }) }) { Text("Save") }
         },
-        dismissButton = {
-            Row {
-                // Same button as on a group's limit: saves at once, with the app's own limit gone.
-                if (rule.limitMinutes != null) {
-                    TextButton(onClick = { onSave(blocked, group, null) }) { Text("Remove limit") }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -372,5 +371,102 @@ fun ExtraTimeDialog(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
+    )
+}
+
+/** One limit that extra time can be given on, as [ExtraPickDialog] lists them. */
+data class ExtraTarget(val key: String, val name: String, val limitMinutes: Int, val usedMs: Long, val extra: Int?)
+
+/**
+ * Every limit of a child that extra time can be given on today: the Default group, the other
+ * groups, and apps with a limit of their own. [rules] as saved, without today's extra time.
+ */
+fun extraTargets(rules: ChildRules, apps: List<AppUsage>, today: String): List<ExtraTarget> {
+    val usage = apps.associate { it.packageName to it.usedTodayMs }
+    val used = RuleEngine.groupUsage(rules, usage, apps.map { it.packageName })
+    fun extra(key: String) = rules.extraToday?.on(today, key)
+    return buildList {
+        rules.dailyLimitMinutes?.let { limit ->
+            val key = ExtraTime.groupKey(null)
+            add(ExtraTarget(key, DEFAULT_GROUP_NAME, limit, used[null] ?: 0L, extra(key)))
+        }
+        rules.groups.forEach { group ->
+            val key = ExtraTime.groupKey(group.id)
+            add(ExtraTarget(key, group.name, group.limitMinutes, used[group.id] ?: 0L, extra(key)))
+        }
+        apps.sortedBy { it.label.lowercase() }.forEach { app ->
+            val rule = rules.apps[app.packageName] ?: return@forEach
+            val limit = rule.limitMinutes ?: return@forEach
+            if (rule.blocked) return@forEach
+            val key = ExtraTime.appKey(app.packageName)
+            add(ExtraTarget(key, app.label, limit, app.usedTodayMs, extra(key)))
+        }
+    }
+}
+
+/**
+ * Which limit gets extra time today. With only one limit there is nothing to choose, so it
+ * goes straight on to the amount.
+ *
+ * @param loaded false while the child's rules are still being read
+ */
+@Composable
+fun ExtraPickDialog(
+    childName: String,
+    targets: List<ExtraTarget>,
+    loaded: Boolean,
+    onPick: (ExtraTarget) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LaunchedEffect(targets.size, loaded) {
+        if (loaded && targets.size == 1) onPick(targets.single())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Extra time for $childName") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when {
+                    !loaded -> Text("Loading…")
+                    targets.isEmpty() -> Text(
+                        "$childName has no time limit, so there is nothing to add to. Limits are set on the Apps tab.",
+                    )
+                    else -> {
+                        Text(
+                            "Which limit gets more time? It is for today only.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        targets.forEach { target ->
+                            val limit = ExtraTime.extend(target.limitMinutes, target.extra)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClickLabel = "Give extra time on ${target.name}") { onPick(target) }
+                                    .padding(vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(target.name, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    listOfNotNull(
+                                        if (limit == null) {
+                                            "${formatDuration(target.usedMs)} today, no limit today"
+                                        } else {
+                                            "${formatDuration(target.usedMs)} of ${formatMinutes(limit)} today"
+                                        },
+                                        target.extra?.let { "${extraLabel(it)} given" },
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (limit != null) UsageBar(target.usedMs / (limit * 60_000f))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

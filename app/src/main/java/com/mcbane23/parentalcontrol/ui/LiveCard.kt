@@ -98,7 +98,7 @@ fun LiveCard(childName: String, status: DeviceStatus?, canManage: Boolean, onSta
                 if (status != null && !status.microphoneAccess) {
                     Text(
                         "To listen, the microphone must first be allowed on $childName's phone: open " +
-                            "Parental Control there and do step 6.",
+                            "Parental Control there and do the step \"Microphone\".",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -268,7 +268,7 @@ private fun failureText(state: LiveState.Failed, childName: String, kind: LiveKi
     LiveState.Reason.TOO_OLD ->
         "$childName's phone has Android 10 or older, which cannot take screenshots this way."
     LiveState.Reason.NO_MIC ->
-        "The microphone is not allowed on $childName's phone. Open Parental Control there and do step 6."
+        "The microphone is not allowed on $childName's phone. Open Parental Control there and do the step \"Microphone\"."
     LiveState.Reason.SCREENSHOT_FAILED ->
         "$childName's phone could not take the screenshot. Try again in a moment. (${state.detail.orEmpty()})"
     LiveState.Reason.TIME_UP ->

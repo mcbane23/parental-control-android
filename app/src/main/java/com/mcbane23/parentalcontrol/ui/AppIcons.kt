@@ -27,6 +27,9 @@ object AppIcons {
         )
     }
 
+    /** A minus sign, beside the plus of [androidx.compose.material.icons.filled.Add]. */
+    val Remove: ImageVector by lazy { icon("Remove", "M19,13H5v-2h14v2z") }
+
     private fun icon(name: String, path: String): ImageVector =
         ImageVector.Builder(
             name = name,

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +43,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +65,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mcbane23.parentalcontrol.ChildTab
@@ -104,6 +107,8 @@ private sealed interface Editing {
     data class GroupApps(val group: String?) : Editing
     /** Extra time for today on one limit; [key] as [ExtraTime.groupKey] or [ExtraTime.appKey]. */
     data class Extra(val key: String, val name: String, val limitMinutes: Int) : Editing
+    /** Choosing which limit gets extra time today, before [Extra]. */
+    data object ExtraPick : Editing
     data object Name : Editing
     /** The switches for the notifications of each app. */
     data object AppSwitches : Editing
@@ -174,9 +179,14 @@ fun ChildDetailScreen(
     onRename: (String) -> Unit,
     /** For a live screenshot or listening. Null in the demo, where nothing is sent. */
     liveTarget: LiveTarget?,
+    /** Open the extra time for today at once, as asked from the home screen. */
+    askExtra: Boolean = false,
+    /** [askExtra] has been followed and should not be followed again. */
+    onExtraAsked: () -> Unit = {},
     onBack: () -> Unit,
 ) {
-    var editing by remember { mutableStateOf<Editing?>(null) }
+    var editing by remember { mutableStateOf<Editing?>(if (askExtra && canManage) Editing.ExtraPick else null) }
+    LaunchedEffect(askExtra) { if (askExtra) onExtraAsked() }
     var live by remember { mutableStateOf<LiveKind?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var notificationFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -227,7 +237,20 @@ fun ChildDetailScreen(
                         if (loaded && (status == null || DeviceHealth.failed(status).isNotEmpty())) {
                             item { StatusCard(status) }
                         }
-                        item { TodayCard(status, RuleEngine.forDay(rules, today), apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                        item {
+                            TodayCard(
+                                status,
+                                RuleEngine.forDay(rules, today),
+                                apps,
+                                reportedToday,
+                                onOpenApps = { onSelectTab(ChildTab.APPS) },
+                                onExtraTime = if (canManage && extraTargets(rules, apps, today).isNotEmpty()) {
+                                    { editing = Editing.ExtraPick }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                         item { LiveCard(child.name, status, canManage, onStart = { live = it }) }
                         item { HistoryCard(history, today) }
                     }
@@ -496,6 +519,13 @@ fun ChildDetailScreen(
                 target.group?.let { onDeleteGroup(it.id) }
                 editing = null
             },
+        )
+        Editing.ExtraPick -> ExtraPickDialog(
+            childName = child.name,
+            targets = extraTargets(rules, apps, today),
+            loaded = loaded,
+            onPick = { target -> editing = Editing.Extra(target.key, target.name, target.limitMinutes) },
+            onDismiss = { editing = null },
         )
         is Editing.Extra -> ExtraTimeDialog(
             name = target.name,
@@ -782,6 +812,7 @@ private fun LazyListScope.groupSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupHeader(
     name: String,
@@ -824,15 +855,32 @@ private fun GroupHeader(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            if (onExtend != null) {
-                TextButton(onClick = onExtend, contentPadding = PaddingValues(0.dp)) {
-                    Text(if (extraToday == null) "Extra time today" else "Change extra time")
+            // The actions sit on a line of their own under the group, so each can say in full
+            // what it does instead of squeezing beside the name.
+            if (onExtend != null || onPickApps != null || onEdit != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val compact = PaddingValues(horizontal = 0.dp, vertical = 12.dp)
+                    if (onExtend != null) {
+                        TextButton(onClick = onExtend, contentPadding = compact) {
+                            Text(if (extraToday == null) "Extra time today" else "Change extra time")
+                        }
+                    }
+                    if (onPickApps != null) {
+                        TextButton(onClick = onPickApps, contentPadding = compact) { Text("Choose apps") }
+                    }
+                    if (onEdit != null) {
+                        TextButton(onClick = onEdit, contentPadding = compact) {
+                            Text(
+                                when {
+                                    limitMinutes == null -> "Set limit"
+                                    name == DEFAULT_GROUP_NAME -> "Change limit"
+                                    else -> "Edit group"
+                                },
+                            )
+                        }
+                    }
                 }
             }
-        }
-        if (onPickApps != null) TextButton(onClick = onPickApps) { Text("Apps") }
-        if (onEdit != null) {
-            TextButton(onClick = onEdit) { Text(if (limitMinutes == null) "Set limit" else "Edit") }
         }
     }
 }
@@ -925,6 +973,8 @@ private fun TodayCard(
     apps: List<AppUsage>,
     reportedToday: Boolean,
     onOpenApps: () -> Unit,
+    /** Opens the extra time for today; null when there is no limit or no right to change it. */
+    onExtraTime: (() -> Unit)?,
 ) {
     val packages = apps.map { it.packageName }
     val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, packages)
@@ -955,13 +1005,18 @@ private fun TodayCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(
-                        onClick = onOpenApps,
-                        // No side padding keeps the words in line with the text above; the height keeps it easy to tap.
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 12.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Apps and limits") }
                 }
+            }
+            // The most common thing to do here, a child asking for a little more, is one tap away.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onExtraTime != null) {
+                    FilledTonalButton(onClick = onExtraTime, shape = PillShape) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Extra time")
+                    }
+                }
+                TextButton(onClick = onOpenApps, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apps and limits") }
             }
             if (limit != null && reportedToday) {
                 Text(
@@ -1155,22 +1210,13 @@ private fun LimitDialog(
     onDismiss: () -> Unit,
     onSet: (Int?) -> Unit,
 ) {
-    var text by remember { mutableStateOf(current?.toString().orEmpty()) }
-    val minutes = text.toIntOrNull()?.takeIf { it in 1..1440 }
+    var minutes by remember { mutableStateOf(current ?: 120) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
-                label = { Text("Minutes per day") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-        },
+        text = { LimitPicker(minutes, onChange = { minutes = it }) },
         confirmButton = {
-            TextButton(onClick = { onSet(minutes) }, enabled = minutes != null) { Text("Save") }
+            TextButton(onClick = { onSet(minutes) }) { Text("Save") }
         },
         dismissButton = {
             Row {

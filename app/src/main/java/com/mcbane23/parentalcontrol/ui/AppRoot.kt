@@ -158,7 +158,8 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                                 demo = state.demo,
                                 onDemo = viewModel::startDemo,
                                 onAddChild = viewModel::startAddChild,
-                                onOpenChild = viewModel::openChild,
+                                onOpenChild = { viewModel.openChild(it) },
+                                onExtraTime = { viewModel.openChild(it, askExtra = true) },
                                 onOpenSettings = viewModel::openSettings,
                             )
                         }
@@ -230,6 +231,8 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                             myUid = screen.myUid,
                             childUid = screen.child.uid,
                         ),
+                        askExtra = screen.askExtra,
+                        onExtraAsked = viewModel::extraAsked,
                         onBack = viewModel::closeChild,
                     ) }
                     is Screen.ChildZones -> ZonesScreen(

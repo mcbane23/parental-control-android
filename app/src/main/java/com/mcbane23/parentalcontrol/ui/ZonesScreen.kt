@@ -290,6 +290,26 @@ fun ZonesScreen(
             }
         }
         val drawn = editing.toZone()
+        var confirmDelete by remember { mutableStateOf(false) }
+        if (confirmDelete) {
+            val saved = zones.firstOrNull { it.id == editing.id }
+            val forAll = saved?.shared == true
+            ConfirmDialog(
+                title = "Delete the zone ${saved?.name ?: editing.name}?",
+                text = if (forAll) {
+                    "It is removed from every child's phone, and you are no longer told when they arrive there or leave."
+                } else {
+                    "You are no longer told when ${child.name} arrives there or leaves."
+                },
+                confirm = if (forAll) "Delete for all" else "Delete zone",
+                onConfirm = {
+                    confirmDelete = false
+                    onDelete(editing.id)
+                    close()
+                },
+                onDismiss = { confirmDelete = false },
+            )
+        }
         Column(Modifier.fillMaxSize()) {
             AppHeader(title = if (editing.id.isEmpty()) "New zone" else "Edit zone", subtitle = child.name, onBack = close)
             // The name sits above the map so that the keyboard never covers it.
@@ -388,10 +408,7 @@ fun ZonesScreen(
             ) {
                 if (editing.id.isNotEmpty()) {
                     OutlinedButton(
-                        onClick = {
-                            onDelete(editing.id)
-                            close()
-                        },
+                        onClick = { confirmDelete = true },
                         enabled = !busy,
                         shape = PillShape,
                     ) { Text(if (zones.firstOrNull { it.id == editing.id }?.shared == true) "Delete for all" else "Delete") }
