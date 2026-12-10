@@ -79,6 +79,7 @@ import com.mcbane23.parentalcontrol.data.DayUsage
 import com.mcbane23.parentalcontrol.data.DeviceCheck
 import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.DeviceStatus
+import com.mcbane23.parentalcontrol.data.ExtraTime
 import com.mcbane23.parentalcontrol.data.Member
 import com.mcbane23.parentalcontrol.data.Members
 import com.mcbane23.parentalcontrol.data.NotificationApps
@@ -101,6 +102,8 @@ private sealed interface Editing {
     data class App(val app: AppUsage) : Editing
     /** Ticking the apps of one group; [group] as [RuleEngine.groupOf] returns it. */
     data class GroupApps(val group: String?) : Editing
+    /** Extra time for today on one limit; [key] as [ExtraTime.groupKey] or [ExtraTime.appKey]. */
+    data class Extra(val key: String, val name: String, val limitMinutes: Int) : Editing
     data object Name : Editing
     /** The switches for the notifications of each app. */
     data object AppSwitches : Editing
@@ -149,6 +152,8 @@ fun ChildDetailScreen(
     onSetAppGroups: (Map<String, String?>) -> Unit,
     onSaveGroup: (AppGroup) -> Unit,
     onDeleteGroup: (String) -> Unit,
+    /** Extra minutes for today only on one limit, [ExtraTime.UNLIMITED], or null to take them away. */
+    onSetExtraTime: (key: String, minutes: Int?) -> Unit,
     zones: List<Zone>,
     /** With a zone's id to change that zone, with an empty text for a new one, with null for all on the map. */
     onOpenZones: (String?) -> Unit,
@@ -221,7 +226,7 @@ fun ChildDetailScreen(
                         if (loaded && (status == null || DeviceHealth.failed(status).isNotEmpty())) {
                             item { StatusCard(status) }
                         }
-                        item { TodayCard(status, rules, apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
+                        item { TodayCard(status, RuleEngine.forDay(rules, today), apps, reportedToday, onOpenApps = { onSelectTab(ChildTab.APPS) }) }
                         item { LiveCard(child.name, status, canManage, onStart = { live = it }) }
                         item { HistoryCard(history, today) }
                     }
@@ -247,6 +252,12 @@ fun ChildDetailScreen(
                             onEditGroup = { editing = Editing.DefaultLimit },
                             onPickApps = { editing = Editing.GroupApps(null) },
                             onEditApp = { editing = Editing.App(it) },
+                            today = today,
+                            onExtend = {
+                                rules.dailyLimitMinutes?.let { limit ->
+                                    editing = Editing.Extra(ExtraTime.groupKey(null), DEFAULT_GROUP_NAME, limit)
+                                }
+                            },
                         )
                     }
                     ChildTab.NOTIFICATIONS -> {
@@ -306,6 +317,10 @@ fun ChildDetailScreen(
                                 onEditGroup = { editing = Editing.Group(group) },
                                 onPickApps = { editing = Editing.GroupApps(group.id) },
                                 onEditApp = { editing = Editing.App(it) },
+                                today = today,
+                                onExtend = {
+                                    editing = Editing.Extra(ExtraTime.groupKey(group.id), group.name, group.limitMinutes)
+                                },
                             )
                         }
                         groupSection(
@@ -318,6 +333,8 @@ fun ChildDetailScreen(
                             onEditGroup = null,
                             onPickApps = { editing = Editing.GroupApps(AppGroups.ALWAYS) },
                             onEditApp = { editing = Editing.App(it) },
+                            today = today,
+                            onExtend = {},
                         )
                         if (query.isNotBlank() && apps.none { matches(it, query) }) {
                             item {
@@ -476,6 +493,16 @@ fun ChildDetailScreen(
                 editing = null
             },
         )
+        is Editing.Extra -> ExtraTimeDialog(
+            name = target.name,
+            limitMinutes = target.limitMinutes,
+            current = rules.extraToday?.on(today, target.key),
+            onDismiss = { editing = null },
+            onSave = { minutes ->
+                onSetExtraTime(target.key, minutes)
+                editing = null
+            },
+        )
         is Editing.GroupApps -> GroupAppsDialog(
             group = target.group,
             rules = rules,
@@ -490,6 +517,10 @@ fun ChildDetailScreen(
             app = target.app,
             rule = rules.apps[target.app.packageName] ?: AppRule(),
             rules = rules,
+            extraToday = rules.extraToday?.on(today, ExtraTime.appKey(target.app.packageName)),
+            onExtraToday = { limit ->
+                editing = Editing.Extra(ExtraTime.appKey(target.app.packageName), target.app.label, limit)
+            },
             onDismiss = { editing = null },
             onSave = { blocked, group, minutes ->
                 onSetAppRule(target.app.packageName, blocked, group, minutes)
@@ -699,6 +730,9 @@ private fun LazyListScope.groupSection(
     onEditGroup: (() -> Unit)?,
     onPickApps: () -> Unit,
     onEditApp: (AppUsage) -> Unit,
+    /** Today's date as yyyy-MM-dd, for the extra time given for today only. */
+    today: String,
+    onExtend: () -> Unit,
 ) {
     val members = apps.filter { RuleEngine.groupOf(it.packageName, rules) == group }
     val shown = members.filter { matches(it, query) }
@@ -712,6 +746,8 @@ private fun LazyListScope.groupSection(
             usedMs = usedMs,
             limitMinutes = limitMinutes,
             always = group == AppGroups.ALWAYS,
+            extraToday = rules.extraToday?.on(today, ExtraTime.groupKey(group)),
+            onExtend = onExtend.takeIf { canManage && limitMinutes != null },
             onEdit = onEditGroup.takeIf { canManage },
             onPickApps = onPickApps.takeIf { canManage && apps.isNotEmpty() },
         )
@@ -730,6 +766,7 @@ private fun LazyListScope.groupSection(
         AppRow(
             app = app,
             rule = rules.apps[app.packageName] ?: AppRule(),
+            extraToday = rules.extraToday?.on(today, ExtraTime.appKey(app.packageName)),
             onEdit = if (canManage) ({ onEditApp(app) }) else null,
         )
     }
@@ -742,12 +779,18 @@ private fun GroupHeader(
     usedMs: Long,
     limitMinutes: Int?,
     always: Boolean,
+    /** Extra minutes given for today, [ExtraTime.UNLIMITED], or null. */
+    extraToday: Int?,
+    onExtend: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onPickApps: (() -> Unit)?,
 ) {
     val count = if (appCount == 1) "1 app" else "$appCount apps"
+    // What applies today; the stored limit stays as it is for tomorrow.
+    val todayLimit = limitMinutes?.let { ExtraTime.extend(it, extraToday) }
     val time = when {
-        limitMinutes != null -> "${formatDuration(usedMs)} of ${formatMinutes(limitMinutes)} today"
+        limitMinutes != null && todayLimit == null -> "${formatDuration(usedMs)} today"
+        todayLimit != null -> "${formatDuration(usedMs)} of ${formatMinutes(todayLimit)} today"
         always -> "never counted or locked by a shared limit"
         else -> "${formatDuration(usedMs)} today, no limit"
     }
@@ -763,7 +806,19 @@ private fun GroupHeader(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (limitMinutes != null) UsageBar(usedMs / (limitMinutes * 60_000f), Modifier.padding(top = 2.dp))
+            if (todayLimit != null) UsageBar(usedMs / (todayLimit * 60_000f), Modifier.padding(top = 2.dp))
+            if (limitMinutes != null && extraToday != null) {
+                Text(
+                    "${extraLabel(extraToday)} for today only. From tomorrow ${formatMinutes(limitMinutes)} again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (onExtend != null) {
+                TextButton(onClick = onExtend, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (extraToday == null) "Extra time today" else "Change extra time")
+                }
+            }
         }
         if (onPickApps != null) TextButton(onClick = onPickApps) { Text("Apps") }
         if (onEdit != null) {
@@ -774,9 +829,9 @@ private fun GroupHeader(
 
 /** One app. A tap opens everything that can be set for it: block, group and its own limit. */
 @Composable
-private fun AppRow(app: AppUsage, rule: AppRule, onEdit: (() -> Unit)?) {
+private fun AppRow(app: AppUsage, rule: AppRule, extraToday: Int?, onEdit: (() -> Unit)?) {
     val used = if (app.usedTodayMs > 0) "${formatDuration(app.usedTodayMs)} today" else "Not used today"
-    val limit = rule.limitMinutes
+    val limit = rule.limitMinutes?.let { ExtraTime.extend(it, extraToday) }
     AppCard(onClick = onEdit) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
@@ -787,7 +842,11 @@ private fun AppRow(app: AppUsage, rule: AppRule, onEdit: (() -> Unit)?) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull(used, limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" })
+                    listOfNotNull(
+                        used,
+                        limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" },
+                        extraToday?.takeIf { !rule.blocked && rule.limitMinutes != null }?.let { "${extraLabel(it)} today" },
+                    )
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

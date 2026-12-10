@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mcbane23.parentalcontrol.AppViewModel
 import com.mcbane23.parentalcontrol.Screen
 import com.mcbane23.parentalcontrol.data.Role
+import com.mcbane23.parentalcontrol.data.RuleEngine
 import com.mcbane23.parentalcontrol.data.UsageHistory
 
 /** How soon the second back has to follow the first one to close the app. A short toast stays about this long. */
@@ -208,6 +209,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         onSetAppGroups = viewModel::setAppGroups,
                         onSaveGroup = viewModel::saveGroup,
                         onDeleteGroup = viewModel::deleteGroup,
+                        onSetExtraTime = { key, minutes -> viewModel.setExtraTime(today, key, minutes) },
                         zones = state.childZones,
                         onOpenZones = viewModel::openZones,
                         notifications = state.childNotifications,
@@ -244,7 +246,8 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                     )
                     is Screen.ChildHome -> ChildHomeScreen(
                         family = screen.family,
-                        rules = state.childRules,
+                        // Extra time a parent gave for today counts here as it does in the guard.
+                        rules = RuleEngine.forDay(state.childRules, today),
                         onReport = viewModel::reportOwnDevice,
                     )
                 }

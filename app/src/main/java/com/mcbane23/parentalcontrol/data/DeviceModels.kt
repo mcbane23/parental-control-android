@@ -103,13 +103,84 @@ data class ChildRules(
     val pinHash: String? = null,
     /** How many digits the PIN has, so the PIN pad can accept it without an OK button. */
     val pinLength: Int? = null,
+    /** Extra time a parent gave for one day only. Ignored on every other day. */
+    val extraToday: ExtraTime? = null,
 ) {
     val pinSet: Boolean get() = !pinSalt.isNullOrEmpty() && !pinHash.isNullOrEmpty()
+}
+
+/**
+ * Extra time for one day only, on top of the limits that stay set. On any other [day] it
+ * counts for nothing, so the usual limits are back the next morning without anyone changing
+ * them.
+ */
+data class ExtraTime(
+    /** The child phone's local date it is for, as yyyy-MM-dd. */
+    val day: String,
+    /** [ExtraTime.key] to extra minutes, or [UNLIMITED] for no limit at all that day. */
+    val minutes: Map<String, Int> = emptyMap(),
+) {
+    /** Extra minutes for [key] on [today], [UNLIMITED], or null when there are none. */
+    fun on(today: String, key: String): Int? = if (day == today) minutes[key] else null
+
+    companion object {
+        const val UNLIMITED = -1
+        const val DEFAULT_KEY = "default"
+        private const val APP_PREFIX = "app:"
+
+        /** Key of a group's shared limit; [group] as [RuleEngine.groupOf] returns it. */
+        fun groupKey(group: String?): String = group ?: DEFAULT_KEY
+
+        /** Key of an app's own limit. */
+        fun appKey(packageName: String): String = APP_PREFIX + packageName
+
+        /**
+         * The extra time after setting [key] to [minutes] on [today], or taking it away with
+         * null. What was given for another day is dropped at the same time.
+         */
+        fun with(current: ExtraTime?, today: String, key: String, minutes: Int?): ExtraTime? {
+            val kept = current?.takeIf { it.day == today }?.minutes.orEmpty()
+            val updated = if (minutes == null) kept - key else kept + (key to minutes)
+            return if (updated.isEmpty()) null else ExtraTime(today, updated)
+        }
+
+        /** [limit] with [extra] added; null (no limit) for [UNLIMITED]. */
+        fun extend(limit: Int, extra: Int?): Int? = when {
+            extra == null -> limit
+            extra == UNLIMITED -> null
+            else -> (limit + extra).coerceAtMost(MAX_DAY_MINUTES)
+        }
+
+        /** A whole day: a group limit this long can never run out. */
+        const val MAX_DAY_MINUTES = 24 * 60
+    }
 }
 
 enum class BlockReason { BLOCKED, APP_LIMIT, DAILY_LIMIT, GROUP_LIMIT, MOBILE_DATA_OFF }
 
 object RuleEngine {
+    /**
+     * The rules as they apply on [today]: every limit with that day's extra time added, and a
+     * limit lifted for the day gone. The stored limits are not changed.
+     */
+    fun forDay(rules: ChildRules, today: String): ChildRules {
+        val extra = rules.extraToday?.takeIf { it.day == today && it.minutes.isNotEmpty() } ?: return rules
+        return rules.copy(
+            dailyLimitMinutes = rules.dailyLimitMinutes?.let {
+                ExtraTime.extend(it, extra.on(today, ExtraTime.DEFAULT_KEY))
+            },
+            // A group has to have a limit; lifted for the day, it gets one that cannot run out.
+            groups = rules.groups.map { group ->
+                val limit = ExtraTime.extend(group.limitMinutes, extra.on(today, ExtraTime.groupKey(group.id)))
+                group.copy(limitMinutes = limit ?: ExtraTime.MAX_DAY_MINUTES)
+            },
+            apps = rules.apps.mapValues { (pkg, rule) ->
+                val limit = rule.limitMinutes ?: return@mapValues rule
+                rule.copy(limitMinutes = ExtraTime.extend(limit, extra.on(today, ExtraTime.appKey(pkg))))
+            },
+        )
+    }
+
     /**
      * The group [packageName] shares its time with: the id of one of [ChildRules.groups],
      * [AppGroups.ALWAYS], or null for the default group. An app left pointing at a group

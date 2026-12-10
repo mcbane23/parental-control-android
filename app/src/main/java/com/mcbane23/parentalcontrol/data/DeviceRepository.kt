@@ -29,6 +29,7 @@ import kotlinx.coroutines.tasks.await
  *                              phone last received, oldest first, at most [NotificationLog.MAX]
  *  - settings/locate        -> at (a parent asking for a fresh position)
  *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
+ *                              extraToday: { day, minutes: { key: n } },
  *                              groups: { id: { name, limitMinutes } }, requireMobileData,
  *                              pinSalt, pinHash, pinLength
  *  - settings/zones         -> zones: [ { id, name, lat, lng, radius, shared } ], a shared zone
@@ -208,6 +209,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 pinSalt = doc.getString("pinSalt"),
                 pinHash = doc.getString("pinHash"),
                 pinLength = doc.getLong("pinLength")?.toInt(),
+                extraToday = parseExtraTime(doc.get("extraToday")),
                 apps = apps.mapNotNull { (pkg, value) ->
                     val fields = value as? Map<*, *> ?: return@mapNotNull null
                     pkg.toString() to AppRule(
@@ -456,6 +458,17 @@ class DeviceRepository(private val db: FirebaseFirestore) {
             .await()
     }
 
+    /**
+     * Replaces the extra time for one day as a whole, or removes it with null. Written over
+     * the old value rather than merged, so minutes given on an earlier day do not linger.
+     */
+    suspend fun setExtraTime(familyId: String, childUid: String, extra: ExtraTime?) {
+        val value: Any = extra?.let { mapOf("day" to it.day, "minutes" to it.minutes) } ?: FieldValue.delete()
+        rulesDoc(familyId, childUid)
+            .set(mapOf("extraToday" to value), SetOptions.mergeFields("extraToday"))
+            .await()
+    }
+
     /** Adds a group, or changes the name and limit of the one with the same id. */
     suspend fun saveGroup(familyId: String, childUid: String, group: AppGroup) {
         val value = mapOf("name" to group.name, "limitMinutes" to group.limitMinutes)
@@ -484,5 +497,14 @@ class DeviceRepository(private val db: FirebaseFirestore) {
             if (snapshot != null) trySend(map(snapshot))
         }
         awaitClose { registration.remove() }
+    }
+
+    private fun parseExtraTime(value: Any?): ExtraTime? {
+        val fields = value as? Map<*, *> ?: return null
+        val day = fields["day"] as? String ?: return null
+        val minutes = (fields["minutes"] as? Map<*, *>).orEmpty().mapNotNull { (key, n) ->
+            (n as? Number)?.toInt()?.let { key.toString() to it }
+        }.toMap()
+        return ExtraTime(day, minutes).takeIf { minutes.isNotEmpty() }
     }
 }

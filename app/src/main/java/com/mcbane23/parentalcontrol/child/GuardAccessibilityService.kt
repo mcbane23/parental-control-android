@@ -369,8 +369,11 @@ class GuardAccessibilityService : AccessibilityService() {
     private fun blockReason(pkg: String): BlockReason? {
         if (pkg !in apps || pkg in exempt) return null
         if (dataLocked) return BlockReason.MOBILE_DATA_OFF
-        return RuleEngine.check(pkg, rules, usage, apps.keys - exempt)
+        return RuleEngine.check(pkg, dayRules(), usage, apps.keys - exempt)
     }
+
+    /** The rules as they apply today, with any extra time a parent gave for today only. */
+    private fun dayRules(): ChildRules = RuleEngine.forDay(rules, UsageTracker.today())
 
     /** Covers [pkg] with the block screen if it is not allowed, and takes the screen away if it is. */
     private fun enforce(pkg: String) {
@@ -405,6 +408,7 @@ class GuardAccessibilityService : AccessibilityService() {
      * limit that does not seem to work can be told apart from one this phone never received.
      */
     private fun noteCheck(pkg: String, outcome: String) {
+        val rules = dayRules()
         val counted = apps.keys - exempt
         val usedMs = RuleEngine.groupUsage(rules, usage, counted)[RuleEngine.groupOf(pkg, rules)] ?: 0L
         GuardState.lastCheck = GuardCheck.describe(
@@ -426,7 +430,9 @@ class GuardAccessibilityService : AccessibilityService() {
         else -> null
     }
 
-    private fun limitFor(pkg: String, reason: BlockReason): Int? = when (reason) {
+    private fun limitFor(pkg: String, reason: BlockReason): Int? = limitFor(pkg, reason, dayRules())
+
+    private fun limitFor(pkg: String, reason: BlockReason, rules: ChildRules): Int? = when (reason) {
         BlockReason.APP_LIMIT -> rules.apps[pkg]?.limitMinutes
         BlockReason.GROUP_LIMIT -> rules.groups.firstOrNull { it.id == RuleEngine.groupOf(pkg, rules) }?.limitMinutes
         BlockReason.DAILY_LIMIT -> rules.dailyLimitMinutes

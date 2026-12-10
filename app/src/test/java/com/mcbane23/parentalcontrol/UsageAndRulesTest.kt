@@ -7,6 +7,7 @@ import com.mcbane23.parentalcontrol.data.AppGroups
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.BlockReason
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.ExtraTime
 import com.mcbane23.parentalcontrol.data.RuleEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -170,5 +171,62 @@ class UsageAndRulesTest {
     fun groupsAreListedFromTheSmallestLimit() {
         val groups = listOf(AppGroup("a", "Zebra", 120), AppGroup("b", "apple", 120), AppGroup("c", "Short", 30))
         assertEquals(listOf("c", "b", "a"), AppGroups.sorted(groups).map { it.id })
+    }
+
+    @Test
+    fun extraTimeCountsOnlyOnItsOwnDay() {
+        val rules = ChildRules(
+            dailyLimitMinutes = 60,
+            groups = listOf(AppGroup("g1", "Learning", 30)),
+            apps = mapOf("math" to AppRule(group = "g1"), "video" to AppRule(limitMinutes = 20)),
+            extraToday = ExtraTime(
+                "2026-12-10",
+                mapOf(
+                    ExtraTime.DEFAULT_KEY to 30,
+                    ExtraTime.groupKey("g1") to ExtraTime.UNLIMITED,
+                    ExtraTime.appKey("video") to 10,
+                ),
+            ),
+        )
+        val all = setOf("game", "math", "video")
+        // "game" and "video" share the default group: 85 min of its 60, or of 90 today.
+        val usage = mapOf("game" to 60 * min, "math" to 300 * min, "video" to 25 * min)
+
+        val today = RuleEngine.forDay(rules, "2026-12-10")
+        assertEquals(90, today.dailyLimitMinutes)
+        assertNull(RuleEngine.check("game", today, usage, all))
+        assertNull(RuleEngine.check("math", today, usage, all))
+        assertNull(RuleEngine.check("video", today, usage, all))
+
+        // The next day the stored limits apply again, untouched.
+        val tomorrow = RuleEngine.forDay(rules, "2026-12-11")
+        assertEquals(rules, tomorrow)
+        assertEquals(BlockReason.DAILY_LIMIT, RuleEngine.check("game", tomorrow, usage, all))
+        assertEquals(BlockReason.GROUP_LIMIT, RuleEngine.check("math", tomorrow, usage, all))
+        assertEquals(BlockReason.APP_LIMIT, RuleEngine.check("video", tomorrow, usage, all))
+    }
+
+    @Test
+    fun noLimitTodayLiftsTheDefaultLimit() {
+        val rules = ChildRules(
+            dailyLimitMinutes = 60,
+            extraToday = ExtraTime("2026-12-10", mapOf(ExtraTime.DEFAULT_KEY to ExtraTime.UNLIMITED)),
+        )
+        assertNull(RuleEngine.forDay(rules, "2026-12-10").dailyLimitMinutes)
+        assertEquals(60, RuleEngine.forDay(rules, "2026-12-11").dailyLimitMinutes)
+    }
+
+    @Test
+    fun givingExtraTimeDropsWhatWasGivenOnAnotherDay() {
+        val old = ExtraTime("2026-12-09", mapOf(ExtraTime.DEFAULT_KEY to 30))
+        val added = ExtraTime.with(old, "2026-12-10", ExtraTime.appKey("video"), 15)
+        assertEquals(ExtraTime("2026-12-10", mapOf(ExtraTime.appKey("video") to 15)), added)
+        val more = ExtraTime.with(added, "2026-12-10", ExtraTime.DEFAULT_KEY, 60)
+        assertEquals(2, more?.minutes?.size)
+        assertEquals(15, more?.on("2026-12-10", ExtraTime.appKey("video")))
+        assertNull(more?.on("2026-12-11", ExtraTime.appKey("video")))
+        val back = ExtraTime.with(more, "2026-12-10", ExtraTime.DEFAULT_KEY, null)
+        assertEquals(added, back)
+        assertNull(ExtraTime.with(back, "2026-12-10", ExtraTime.appKey("video"), null))
     }
 }

@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.mcbane23.parentalcontrol.data.Alert
 import com.mcbane23.parentalcontrol.data.AppGroup
 import com.mcbane23.parentalcontrol.data.AppRule
+import com.mcbane23.parentalcontrol.data.ExtraTime
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildLocation
 import com.mcbane23.parentalcontrol.data.ChildNotification
@@ -505,7 +506,19 @@ class AppViewModel(
         requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule)
     }
 
-    /** Adds a group of apps with a shared limit, or changes the one with the same id. */
+    /**
+     * Gives extra time for [day] only, or takes it away with null minutes. [key] as
+     * [ExtraTime.groupKey] or [ExtraTime.appKey]; [ExtraTime.UNLIMITED] lifts the limit that day.
+     */
+    fun setExtraTime(day: String, key: String, minutes: Int?) = launchAction {
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
+        if (updateDemoChild { it.copy(rules = it.rules.copy(extraToday = ExtraTime.with(it.rules.extraToday, day, key, minutes))) }) {
+            return@launchAction
+        }
+        val extra = ExtraTime.with(_state.value.childRules.extraToday, day, key, minutes)
+        requireDevices().setExtraTime(detail.family.id, detail.child.uid, extra)
+    }
+
     /** Moves several apps to other groups at once, as package name to new group. */
     fun setAppGroups(groups: Map<String, String?>) = launchAction {
         if (groups.isEmpty()) return@launchAction
