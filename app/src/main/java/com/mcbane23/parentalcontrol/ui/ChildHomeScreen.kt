@@ -144,7 +144,7 @@ fun ChildHomeScreen(
 
     val status = snapshot?.status
     Column(Modifier.fillMaxSize()) {
-    AppHeader(title = family.name, subtitle = "This phone is managed by your family")
+    AppHeader(title = family.name, subtitle = tr("This phone is managed by your family", "Ovim telefonom upravlja tvoja porodica"))
     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -161,45 +161,45 @@ fun ChildHomeScreen(
                 .count { it }
             AppCard(containerColor = MaterialTheme.colorScheme.errorContainer) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Finish setup", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Finish setup", "Završi podešavanje"), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "A parent should do these steps. All of them are needed for the rules, location and protection to work.",
+                        tr("A parent should do these steps. All of them are needed for the rules, location and protection to work.", "Ove korake treba da uradi roditelj. Svi su potrebni da bi pravila, lokacija i zaštita radili."),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     UsageBar(done / 4f)
-                    Text("$done of 4 steps done", style = MaterialTheme.typography.labelMedium)
+                    Text(tr("$done of 4 steps done", "Urađeno $done od 4 koraka"), style = MaterialTheme.typography.labelMedium)
                     // Every step by its name, done or not, so the list does not shrink to
                     // "2.", "4." as steps are finished, and a step can be found by the name
                     // the parent's phone uses for it.
-                    SetupStep("Usage access", status.usageAccess)
-                    SetupStep("Accessibility", status.accessibility)
-                    SetupStep("Location", status.locationAccess)
-                    SetupStep("Uninstall protection", status.deviceAdmin)
-                    SetupStep("Notifications (optional)", status.notificationAccess)
-                    SetupStep("Microphone (optional)", status.microphoneAccess)
+                    SetupStep(tr("Usage access", "Pristup korišćenju"), status.usageAccess)
+                    SetupStep(tr("Accessibility", "Pristupačnost"), status.accessibility)
+                    SetupStep(tr("Location", "Lokacija"), status.locationAccess)
+                    SetupStep(tr("Uninstall protection", "Zaštita od deinstalacije"), status.deviceAdmin)
+                    SetupStep(tr("Notifications (optional)", "Obaveštenja (nije obavezno)"), status.notificationAccess)
+                    SetupStep(tr("Microphone (optional)", "Mikrofon (nije obavezno)"), status.microphoneAccess)
                 }
             }
         }
         if (status != null && !status.usageAccess) {
             SetupCard(
                 icon = Icons.Filled.DateRange,
-                title = "Usage access",
-                body = "Lets the app count how long each app is used. Find Parental Control in the list and switch it on.",
-                button = "Open usage access",
+                title = tr("Usage access", "Pristup korišćenju"),
+                body = tr("Lets the app count how long each app is used. Find Parental Control in the list and switch it on.", "Omogućava aplikaciji da broji koliko se svaka aplikacija koristi. Pronađi Parental Control na listi i uključi je."),
+                button = tr("Open usage access", "Otvori pristup korišćenju"),
                 onClick = { context.open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
             )
         }
         if (status != null && !status.accessibility) {
             SetupCard(
                 icon = Icons.Filled.Settings,
-                title = "Accessibility",
-                body = "Lets the app see which app is open, so it can block it. Under Installed apps, " +
-                    "choose Parental Control and switch it on.\n\n" +
-                    "If Android says the setting is restricted: open App info below, tap the three dots " +
-                    "at the top right, choose \"Allow restricted settings\", then try again.",
-                button = "Open accessibility",
+                title = tr("Accessibility", "Pristupačnost"),
+                body = tr(
+                    "Lets the app see which app is open, so it can block it. Under Installed apps, choose Parental Control and switch it on.\n\nIf Android says the setting is restricted: open App info below, tap the three dots at the top right, choose \"Allow restricted settings\", then try again.",
+                    "Omogućava aplikaciji da vidi koja je aplikacija otvorena, da bi mogla da je blokira. Pod „Instalirane aplikacije“ izaberi Parental Control i uključi je.\n\nAko Android kaže da je podešavanje ograničeno: otvori Informacije o aplikaciji ispod, dodirni tri tačke gore desno, izaberi „Dozvoli ograničena podešavanja“, pa pokušaj ponovo.",
+                ),
+                button = tr("Open accessibility", "Otvori pristupačnost"),
                 onClick = { context.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                secondButton = "App info",
+                secondButton = tr("App info", "Informacije o aplikaciji"),
                 onSecondClick = { context.openAppInfo() },
             )
         }
@@ -208,10 +208,12 @@ fun ChildHomeScreen(
             if (!LocationPermissions.hasForeground(context)) {
                 SetupCard(
                     icon = Icons.Filled.LocationOn,
-                    title = "Location",
-                    body = "Lets parents see where this phone is. Choose \"While using the app\" and " +
-                        "\"Precise\", and allow notifications so the sharing notice can be shown.",
-                    button = "Allow location",
+                    title = tr("Location", "Lokacija"),
+                    body = tr(
+                        "Lets parents see where this phone is. Choose \"While using the app\" and \"Precise\", and allow notifications so the sharing notice can be shown.",
+                        "Omogućava roditeljima da vide gde je ovaj telefon. Izaberi „Dok se aplikacija koristi“ i „Precizno“, i dozvoli obaveštenja da bi se prikazalo obaveštenje o deljenju.",
+                    ),
+                    button = tr("Allow location", "Dozvoli lokaciju"),
                     onClick = {
                         val permissions = buildList {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -222,22 +224,24 @@ fun ChildHomeScreen(
                         }
                         askLocation.launch(permissions.toTypedArray())
                     },
-                    secondButton = "App info",
+                    secondButton = tr("App info", "Informacije o aplikaciji"),
                     onSecondClick = { context.openAppInfo() },
                 )
             } else {
                 SetupCard(
                     icon = Icons.Filled.LocationOn,
-                    title = "Location, all the time",
-                    body = "Choose \"Allow all the time\", so location keeps working when the app is closed " +
-                        "and after the phone restarts. If nothing opens, use App info, then Permissions, then Location.",
-                    button = "Allow all the time",
+                    title = tr("Location, all the time", "Lokacija, sve vreme"),
+                    body = tr(
+                        "Choose \"Allow all the time\", so location keeps working when the app is closed and after the phone restarts. If nothing opens, use App info, then Permissions, then Location.",
+                        "Izaberi „Uvek dozvoli“, da bi lokacija radila i kada je aplikacija zatvorena i posle ponovnog pokretanja telefona. Ako se ništa ne otvori, idi na Informacije o aplikaciji, pa Dozvole, pa Lokacija.",
+                    ),
+                    button = tr("Allow all the time", "Dozvoli sve vreme"),
                     onClick = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                         }
                     },
-                    secondButton = "App info",
+                    secondButton = tr("App info", "Informacije o aplikaciji"),
                     onSecondClick = { context.openAppInfo() },
                 )
             }
@@ -246,13 +250,14 @@ fun ChildHomeScreen(
         if (status != null && status.locationAccess && !status.locationOn) {
             SetupCard(
                 icon = Icons.Filled.LocationOn,
-                title = "Location is switched off",
-                body = "Location is switched off in this phone's settings, so its position cannot be " +
-                    "shared. The app cannot switch it on by itself: tap the button and confirm. " +
-                    "If there is a Location accuracy setting, switch that on too.",
-                button = "Switch on location",
+                title = tr("Location is switched off", "Lokacija je isključena"),
+                body = tr(
+                    "Location is switched off in this phone's settings, so its position cannot be shared. The app cannot switch it on by itself: tap the button and confirm. If there is a Location accuracy setting, switch that on too.",
+                    "Lokacija je isključena u podešavanjima telefona, pa njegov položaj ne može da se deli. Aplikacija ne može sama da je uključi: dodirni dugme i potvrdi. Ako postoji podešavanje „Preciznost lokacije“, uključi i njega.",
+                ),
+                button = tr("Switch on location", "Uključi lokaciju"),
                 onClick = { askToSwitchLocationOn() },
-                secondButton = "Location settings",
+                secondButton = tr("Location settings", "Podešavanja lokacije"),
                 onSecondClick = { context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
             )
         }
@@ -260,17 +265,17 @@ fun ChildHomeScreen(
         if (status != null && !status.deviceAdmin) {
             SetupCard(
                 icon = Icons.Filled.Lock,
-                title = "Uninstall protection",
-                body = "Stops the app from being uninstalled from this phone. Tap Activate on the next screen. " +
-                    "If the parent PIN is asked for first, enter it and carry on.\n\n" +
-                    "If nothing opens: tap Device admin apps, choose Parental Control and switch it on. " +
-                    "The rules and location work without this step too.",
-                button = "Switch on protection",
+                title = tr("Uninstall protection", "Zaštita od deinstalacije"),
+                body = tr(
+                    "Stops the app from being uninstalled from this phone. Tap Activate on the next screen. If the parent PIN is asked for first, enter it and carry on.\n\nIf nothing opens: tap Device admin apps, choose Parental Control and switch it on. The rules and location work without this step too.",
+                    "Sprečava da se aplikacija deinstalira sa ovog telefona. Na sledećem ekranu dodirni Aktiviraj. Ako se prvo traži roditeljski PIN, unesi ga i nastavi.\n\nAko se ništa ne otvori: dodirni Aplikacije administratora uređaja, izaberi Parental Control i uključi je. Pravila i lokacija rade i bez ovog koraka.",
+                ),
+                button = tr("Switch on protection", "Uključi zaštitu"),
                 onClick = {
                     runCatching { askAdmin.launch(AdminReceiver.activationIntent(context)) }
                         .onFailure { context.openDeviceAdminApps() }
                 },
-                secondButton = "Device admin apps",
+                secondButton = tr("Device admin apps", "Aplikacije administratora uređaja"),
                 onSecondClick = { context.openDeviceAdminApps() },
             )
         }
@@ -278,20 +283,18 @@ fun ChildHomeScreen(
         if (status != null && !status.notificationAccess) {
             SetupCard(
                 icon = Icons.Filled.Notifications,
-                title = "Notifications (optional)",
-                body = "Lets parents read the notifications that arrive on this phone: the app, the title " +
-                    "and the text. Choose Parental Control in the list and allow it. " +
-                    "If the parent PIN is asked for first, enter it and carry on.\n\n" +
-                    "If Android says the setting is restricted: open App info below, tap the three dots " +
-                    "at the top right, choose \"Allow restricted settings\", then try again. " +
-                    "The rules, location and protection work without this step.",
-                button = "Open notification access",
+                title = tr("Notifications (optional)", "Obaveštenja (nije obavezno)"),
+                body = tr(
+                    "Lets parents read the notifications that arrive on this phone: the app, the title and the text. Choose Parental Control in the list and allow it. If the parent PIN is asked for first, enter it and carry on.\n\nIf Android says the setting is restricted: open App info below, tap the three dots at the top right, choose \"Allow restricted settings\", then try again. The rules, location and protection work without this step.",
+                    "Omogućava roditeljima da čitaju obaveštenja koja stižu na ovaj telefon: aplikaciju, naslov i tekst. Izaberi Parental Control na listi i dozvoli. Ako se prvo traži roditeljski PIN, unesi ga i nastavi.\n\nAko Android kaže da je podešavanje ograničeno: otvori Informacije o aplikaciji ispod, dodirni tri tačke gore desno, izaberi „Dozvoli ograničena podešavanja“, pa pokušaj ponovo. Pravila, lokacija i zaštita rade i bez ovog koraka.",
+                ),
+                button = tr("Open notification access", "Otvori pristup obaveštenjima"),
                 onClick = {
                     if (!context.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
                         context.open(Intent(Settings.ACTION_SETTINGS))
                     }
                 },
-                secondButton = "App info",
+                secondButton = tr("App info", "Informacije o aplikaciji"),
                 onSecondClick = { context.openAppInfo() },
             )
         }
@@ -299,20 +302,21 @@ fun ChildHomeScreen(
         if (status != null && !status.microphoneAccess) {
             SetupCard(
                 icon = Icons.Filled.Phone,
-                title = "Microphone (optional)",
-                body = "Lets a parent listen live through this phone's microphone. Choose \"While using the app\". " +
-                    "Android shows its microphone sign at the top of the screen whenever a parent listens. " +
-                    "The rules, location and protection work without this step.",
-                button = "Allow microphone",
+                title = tr("Microphone (optional)", "Mikrofon (nije obavezno)"),
+                body = tr(
+                    "Lets a parent listen live through this phone's microphone. Choose \"While using the app\". Android shows its microphone sign at the top of the screen whenever a parent listens. The rules, location and protection work without this step.",
+                    "Omogućava roditelju da uživo sluša preko mikrofona ovog telefona. Izaberi „Dok se aplikacija koristi“. Android prikazuje znak mikrofona na vrhu ekrana kad god roditelj sluša. Pravila, lokacija i zaštita rade i bez ovog koraka.",
+                ),
+                button = tr("Allow microphone", "Dozvoli mikrofon"),
                 onClick = { askMicrophone.launch(Manifest.permission.RECORD_AUDIO) },
-                secondButton = "App info",
+                secondButton = tr("App info", "Informacije o aplikaciji"),
                 onSecondClick = { context.openAppInfo() },
             )
         }
 
         AppCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CardHeader(Icons.Filled.DateRange, "Today")
+                CardHeader(Icons.Filled.DateRange, tr("Today", "Danas"))
                 // Each group of apps has its own time. The ring is for the default group.
                 val groupUsed = RuleEngine.groupUsage(
                     rules,
@@ -328,20 +332,20 @@ fun ChildHomeScreen(
                     if (limit != null) UsageRing(used / (limit * 60_000f))
                     Column(Modifier.weight(1f)) {
                         if (limit == null) {
-                            Text("${formatDuration(used)} used.", style = MaterialTheme.typography.titleLarge)
+                            Text(tr("${formatDuration(used)} used.", "Iskorišćeno ${formatDurationChild(used)}."), style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "No daily limit is set.",
+                                tr("No daily limit is set.", "Dnevno ograničenje nije podešeno."),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
                             val left = (limit * 60_000L - used).coerceAtLeast(0L)
                             Text(
-                                if (left > 0) "${formatDuration(left)} left." else "Time is up for today.",
+                                if (left > 0) tr("${formatDuration(left)} left.", "Preostalo ${formatDurationChild(left)}.") else tr("Time is up for today.", "Vreme za danas je isteklo."),
                                 style = MaterialTheme.typography.titleLarge,
                             )
                             Text(
-                                "${formatDuration(used)} used of ${formatMinutes(limit)}.",
+                                tr("${formatDuration(used)} used of ${formatMinutes(limit)}.", "Iskorišćeno ${formatDurationChild(used)} od ${formatMinutesChild(limit)}."),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -355,7 +359,7 @@ fun ChildHomeScreen(
                             Text(group.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             val groupLeft = (group.limitMinutes * 60_000L - groupMs).coerceAtLeast(0L)
                             Text(
-                                if (groupLeft > 0) "${formatDuration(groupLeft)} left" else "Time is up",
+                                if (groupLeft > 0) tr("${formatDuration(groupLeft)} left", "Preostalo ${formatDurationChild(groupLeft)}") else tr("Time is up", "Vreme je isteklo"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -370,7 +374,7 @@ fun ChildHomeScreen(
         if (limited.isNotEmpty()) {
             AppCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CardHeader(Icons.Filled.Menu, "App rules")
+                    CardHeader(Icons.Filled.Menu, tr("App rules", "Pravila za aplikacije"))
                     val labels = snapshot?.apps.orEmpty().associate { it.packageName to it.label }
                     limited.forEach { (pkg, rule) ->
                         val name = labels[pkg] ?: pkg
@@ -380,9 +384,9 @@ fun ChildHomeScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                 when {
-                                    rule.blocked -> StatusChip("Blocked", Tone.Attention)
+                                    rule.blocked -> StatusChip(tr("Blocked", "Blokirano"), Tone.Attention)
                                     limit != null -> Text(
-                                        "${formatDuration(used)} of ${formatMinutes(limit)}",
+                                        tr("${formatDuration(used)} of ${formatMinutes(limit)}", "${formatDurationChild(used)} od ${formatMinutesChild(limit)}"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -397,40 +401,46 @@ fun ChildHomeScreen(
 
         AppCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CardHeader(Icons.Filled.Lock, "Protection")
+                CardHeader(Icons.Filled.Lock, tr("Protection", "Zaštita"))
                 Text(
                     if (rules.requireMobileData) {
-                        "Mobile data must stay on. Away from Wi-Fi, apps are locked while mobile data is " +
-                            "switched off or flight mode is on."
+                        tr(
+                            "Mobile data must stay on. Away from Wi-Fi, apps are locked while mobile data is switched off or flight mode is on.",
+                            "Mobilni podaci moraju da ostanu uključeni. Van Wi-Fi mreže aplikacije su zaključane dok su mobilni podaci isključeni ili je uključen režim rada u avionu.",
+                        )
                     } else {
-                        "Mobile data may be switched off."
+                        tr("Mobile data may be switched off.", "Mobilni podaci smeju da se isključe.")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     if (rules.pinSet) {
-                        "Removing or switching off this app needs the parent PIN."
+                        tr("Removing or switching off this app needs the parent PIN.", "Za uklanjanje ili isključivanje ove aplikacije potreban je roditeljski PIN.")
                     } else {
-                        "No parent PIN yet. A parent sets it from their own phone."
+                        tr("No parent PIN yet. A parent sets it from their own phone.", "Roditeljski PIN još nije podešen. Roditelj ga podešava sa svog telefona.")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     if (status?.microphoneAccess == true) {
-                        "Your parents can take a screenshot of this phone and listen through its microphone " +
-                            "while they are connected. Android shows its microphone sign while they listen."
+                        tr(
+                            "Your parents can take a screenshot of this phone and listen through its microphone while they are connected. Android shows its microphone sign while they listen.",
+                            "Roditelji mogu da naprave snimak ekrana ovog telefona i da slušaju preko mikrofona dok su povezani. Android prikazuje znak mikrofona dok slušaju.",
+                        )
                     } else {
-                        "Your parents can take a screenshot of this phone while they are connected."
+                        tr("Your parents can take a screenshot of this phone while they are connected.", "Roditelji mogu da naprave snimak ekrana ovog telefona dok su povezani.")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (status?.notificationAccess == true) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Text(
-                        "Your parents can read the notifications that arrive on this phone: the app, " +
-                            "the title and the text.",
+                        tr(
+                            "Your parents can read the notifications that arrive on this phone: the app, the title and the text.",
+                            "Roditelji mogu da čitaju obaveštenja koja stižu na ovaj telefon: aplikaciju, naslov i tekst.",
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -442,12 +452,12 @@ fun ChildHomeScreen(
         var showCheck by rememberSaveable { mutableStateOf(false) }
         AppVersion(
             Modifier
-                .clickable(onClickLabel = "Show the last check") { showCheck = !showCheck }
+                .clickable(onClickLabel = tr("Show the last check", "Prikaži poslednju proveru")) { showCheck = !showCheck }
                 .padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
         )
         if (showCheck && GuardState.lastCheck.isNotEmpty()) {
             Text(
-                "Last check: ${GuardState.lastCheck}",
+                tr("Last check: ", "Poslednja provera: ") + GuardState.lastCheck,
                 modifier = Modifier.padding(horizontal = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -464,7 +474,7 @@ private fun SetupStep(name: String, done: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(
             if (done) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
-            contentDescription = if (done) "Done" else "Still to do",
+            contentDescription = if (done) tr("Done", "Urađeno") else tr("Still to do", "Još nije urađeno"),
             tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )

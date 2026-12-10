@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol.child
 
+import com.mcbane23.parentalcontrol.ui.tr
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -320,7 +321,7 @@ class LocationService : Service() {
     private fun buildNotification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Protection", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_ID, tr("Protection", "Zaštita"), NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
             this,
@@ -335,7 +336,10 @@ class LocationService : Service() {
                 if (LocationPermissions.isSwitchedOn(this)) {
                     getString(R.string.service_notification_text)
                 } else {
-                    "Location is switched off in this phone's settings. Switch it on."
+                    tr(
+                        "Location is switched off in this phone's settings. Switch it on.",
+                        "Lokacija je isključena u podešavanjima telefona. Uključi je.",
+                    )
                 },
             )
             .setOnlyAlertOnce(true)

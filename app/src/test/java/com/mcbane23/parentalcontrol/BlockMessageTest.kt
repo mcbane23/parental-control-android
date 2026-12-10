@@ -79,4 +79,20 @@ class BlockMessageTest {
         val alert = Alert(AlertType.TIME_REQUEST, 5L, app = "YouTube", word = "Videos")
         assertEquals(listOf(alert), AlertLog.decode(AlertLog.encode(listOf(alert))))
     }
+
+    @Test
+    fun serbianPhoneGetsSerbianWords() {
+        val group = BlockMessage.of(BlockReason.GROUP_LIMIT, "Minecraft", groupName = "Igre", limitMinutes = 90, serbian = true)
+        assertEquals("Vreme je isteklo za Minecraft", group.title)
+        assertEquals(
+            "Minecraft je u grupi „Igre“. Današnje zajedničko vreme od 1 h 30 min za aplikacije u toj grupi je potrošeno. " +
+                "Ponovo može da se koristi sutra.",
+            group.body,
+        )
+        val daily = BlockMessage.of(BlockReason.DAILY_LIMIT, "Chrome", groupName = "Default group", limitMinutes = 60, serbian = true)
+        assertTrue(daily.body.startsWith("Chrome je u grupi „Osnovna grupa“."))
+        // The parent reads the request in the parent app, so it keeps the group's own name.
+        assertEquals("Default group", daily.group)
+        assertEquals("TikTok je blokirana", BlockMessage.of(BlockReason.BLOCKED, "TikTok", null, null, serbian = true).title)
+    }
 }

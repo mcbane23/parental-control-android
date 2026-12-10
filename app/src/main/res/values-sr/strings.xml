@@ -1,0 +1,7 @@
+<resources>
+    <!-- Serbian in Latin script, also for phones set to Serbian in Cyrillic. Kept the same as values-b+sr+Latn. -->
+    <string name="accessibility_description">Omogućava aplikaciji Parental Control da vidi koja je aplikacija otvorena na ovom telefonu, kako bi primenila vremenska ograničenja i blokirane aplikacije koje je roditelj podesio. Primećuje i kada se otvori ekran podešavanja same aplikacije Parental Control, na primer ekran za deinstalaciju, i tamo traži roditeljski PIN. Za filter sadržaja čita tekst i proverava slike na ekranu, ovde na telefonu, i javlja roditelju samo kada se pojavi reč sa roditeljeve liste ili slika koja liči na sadržaj za odrasle. Pravi i jednu sliku ekrana kada je roditelj zatraži. Ništa drugo što se prikaže ili otkuca ne napušta telefon.</string>
+    <string name="admin_description">Sprečava da se Parental Control deinstalira bez roditelja. Ne koristi nijedno drugo administratorsko ovlašćenje.</string>
+    <string name="service_notification_title">%1$s je aktivna</string>
+    <string name="service_notification_text">Radi u pozadini.</string>
+</resources>
