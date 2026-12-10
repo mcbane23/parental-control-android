@@ -7,7 +7,10 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** A round area on the map, such as home or school, that a parent watches for one child phone. */
+/**
+ * A round area on the map, such as home or school, that a parent watches for one child phone,
+ * or for every child phone of the family when it is [shared].
+ */
 data class Zone(
     /** Empty for a zone that has not been saved yet. */
     val id: String,
@@ -15,6 +18,11 @@ data class Zone(
     val latitude: Double,
     val longitude: Double,
     val radiusMeters: Int,
+    /**
+     * Set on every child phone of the family, with the same id. Saving or deleting it on one
+     * phone does the same on all of them, and a phone paired later gets it too.
+     */
+    val shared: Boolean = false,
 ) {
     /**
      * Changes whenever the zone is moved or resized, so what the child phone remembers about
@@ -50,10 +58,53 @@ object Zones {
         .minByOrNull { it.second }
         ?.first
 
+    /** Adds [zone], or puts it in place of the zone with the same id. */
+    fun upsert(zones: List<Zone>, zone: Zone): List<Zone> =
+        if (zones.any { it.id == zone.id }) zones.map { if (it.id == zone.id) zone else it } else zones + zone
+
+    /**
+     * What to write on each child phone after [zone] was saved on the phone [onUid], given the
+     * zones every phone of the family has now. A shared zone goes on every phone; a zone that
+     * stopped being shared stays only on [onUid]. Phones whose list does not change are left out.
+     */
+    fun spread(all: Map<String, List<Zone>>, onUid: String, zone: Zone): ZoneSpread {
+        val changes = LinkedHashMap<String, List<Zone>>()
+        val full = ArrayList<String>()
+        for ((uid, zones) in all + (onUid to all[onUid].orEmpty())) {
+            val has = zones.any { it.id == zone.id }
+            val next = when {
+                uid == onUid || (zone.shared && has) -> upsert(zones, zone)
+                zone.shared && zones.size < MAX_ZONES -> zones + zone
+                zone.shared -> { full += uid; zones }
+                has -> zones.filter { it.id != zone.id }
+                else -> zones
+            }
+            if (next != zones) changes[uid] = next
+        }
+        return ZoneSpread(changes, full)
+    }
+
+    /**
+     * What to write on each child phone after the zone [zoneId] was deleted on [onUid]:
+     * a shared zone goes from every phone, any other only from that one.
+     */
+    fun removal(all: Map<String, List<Zone>>, onUid: String, zoneId: String): Map<String, List<Zone>> {
+        val shared = all[onUid].orEmpty().firstOrNull { it.id == zoneId }?.shared == true
+        return all.filter { (uid, zones) -> (uid == onUid || shared) && zones.any { it.id == zoneId } }
+            .mapValues { (_, zones) -> zones.filter { it.id != zoneId } }
+    }
+
+    /** The shared zones found on any phone, for a phone that joins the family. */
+    fun sharedOf(all: Collection<List<Zone>>): List<Zone> =
+        all.flatten().filter { it.shared }.distinctBy { it.id }.take(MAX_ZONES)
+
     /** Names end up in notifications and in a compact list on the phone; keep them short and plain. */
     fun cleanName(name: String): String =
         name.replace(Regex("[;|\\s]+"), " ").trim().take(MAX_NAME_LENGTH)
 }
+
+/** The new zone lists by phone, and the phones that had no room for a shared zone. */
+data class ZoneSpread(val changes: Map<String, List<Zone>>, val full: List<String>)
 
 /** What the child phone remembers about one zone between two positions. */
 data class ZoneState(

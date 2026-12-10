@@ -441,25 +441,55 @@ class AppViewModel(
         _state.update { it.copy(screen = Screen.ChildDetail(zones.family, zones.myUid, zones.child, ChildTab.LOCATION)) }
     }
 
-    /** Adds a zone, or changes the one with the same id. */
+    /**
+     * Adds a zone, or changes the one with the same id. A shared zone is written on every
+     * child phone of the family; one that stopped being shared stays only on this phone.
+     */
     fun saveZone(zone: Zone) = launchAction {
-        if (updateDemoChild { it.copy(zones = Demo.withZone(it.zones, zone)) }) return@launchAction
         val (family, child) = childOnScreen() ?: return@launchAction
-        val current = _state.value.childZones
-        val updated = when {
-            zone.id.isEmpty() -> current + zone.copy(id = UUID.randomUUID().toString())
-            current.any { it.id == zone.id } -> current.map { if (it.id == zone.id) zone else it }
-            else -> current + zone
-        }
+        val saved = if (zone.id.isEmpty()) zone.copy(id = UUID.randomUUID().toString()) else zone
+        val all = allZones(family, child.uid)
+        val updated = Zones.upsert(all[child.uid].orEmpty(), saved)
         check(updated.size <= Zones.MAX_ZONES) { "A phone can have up to ${Zones.MAX_ZONES} zones." }
-        requireDevices().setZones(family.id, child.uid, updated)
+        val spread = Zones.spread(all, child.uid, saved)
+        writeZones(family, spread.changes)
+        if (spread.full.isNotEmpty()) {
+            val names = spread.full.map { uid -> childName(uid) }
+            _state.update {
+                it.copy(error = "\"${saved.name}\" was not added on ${names.joinToString(" and ")}: a phone can have up to ${Zones.MAX_ZONES} zones.")
+            }
+        }
     }
 
+    /** Deletes a zone; a shared one goes from every child phone. */
     fun deleteZone(zoneId: String) = launchAction {
-        if (updateDemoChild { child -> child.copy(zones = child.zones.filter { it.id != zoneId }) }) return@launchAction
         val (family, child) = childOnScreen() ?: return@launchAction
-        requireDevices().setZones(family.id, child.uid, _state.value.childZones.filter { it.id != zoneId })
+        writeZones(family, Zones.removal(allZones(family, child.uid), child.uid, zoneId))
     }
+
+    /** The zones of every child phone of the family, as they are now, by uid. */
+    private suspend fun allZones(family: Family, onUid: String): Map<String, List<Zone>> {
+        if (_state.value.demo) return demoChildren.associate { it.member.uid to it.zones }
+        val devices = requireDevices()
+        val uids = (listOf(onUid) + _state.value.members.filter { it.role == Role.CHILD }.map { it.uid }).distinct()
+        return uids.associateWith { uid ->
+            if (uid == onUid) _state.value.childZones else devices.zones(family.id, uid).first()
+        }
+    }
+
+    private suspend fun writeZones(family: Family, changes: Map<String, List<Zone>>) {
+        if (_state.value.demo) {
+            demoChildren = demoChildren.map { c -> changes[c.member.uid]?.let { c.copy(zones = it) } ?: c }
+            childOnScreen()?.let { (_, child) -> demoChildren.firstOrNull { it.member.uid == child.uid }?.let(::showDemoChild) }
+            _state.update { it.copy(summaries = Demo.summaries(demoChildren)) }
+            return
+        }
+        val devices = requireDevices()
+        for ((uid, zones) in changes) devices.setZones(family.id, uid, zones)
+    }
+
+    private fun childName(uid: String): String =
+        _state.value.members.firstOrNull { it.uid == uid }?.name?.ifBlank { null } ?: "another phone"
 
     fun setDailyLimit(minutes: Int?) = launchAction {
         if (updateDemoChild { it.copy(rules = it.rules.copy(dailyLimitMinutes = minutes)) }) return@launchAction
@@ -571,7 +601,15 @@ class AppViewModel(
             _state.update { it.copy(addingChild = false, error = "This is the demo, so no phone was paired.") }
             return@launchAction
         }
-        requireRepo().pairChildDevice(family.id, code, name)
+        val uid = requireRepo().pairChildDevice(family.id, code, name)
+        // The zones shared with every child phone go on this one too. The pairing already
+        // worked, so a failure here only leaves them to be added by hand.
+        runCatching {
+            val devices = requireDevices()
+            val others = _state.value.members.filter { it.role == Role.CHILD && it.uid != uid }
+            val shared = Zones.sharedOf(others.map { devices.zones(family.id, it.uid).first() })
+            if (shared.isNotEmpty()) devices.setZones(family.id, uid, shared)
+        }
         _state.update { it.copy(addingChild = false, error = "$name's phone is paired. Finish the setup on that phone.") }
     }
 

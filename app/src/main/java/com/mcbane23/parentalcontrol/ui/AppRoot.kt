@@ -233,6 +233,9 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         zones = state.childZones,
                         location = state.childLocation,
                         busy = state.busy,
+                        otherChildren = state.members
+                            .filter { it.role == Role.CHILD && it.uid != screen.child.uid }
+                            .map { it.name },
                         useMyPosition = !state.demo,
                         start = screen.start,
                         onSave = viewModel::saveZone,

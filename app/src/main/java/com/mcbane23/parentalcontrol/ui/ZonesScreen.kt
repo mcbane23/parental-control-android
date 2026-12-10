@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,13 +74,20 @@ private data class ZoneDraft(
     val latitude: Double?,
     val longitude: Double?,
     val radiusMeters: Int,
+    val shared: Boolean = false,
 ) {
     fun toZone(): Zone? {
         val lat = latitude ?: return null
         val lng = longitude ?: return null
-        return Zone(id, Zones.cleanName(name), lat, lng, radiusMeters)
+        return Zone(id, Zones.cleanName(name), lat, lng, radiusMeters, shared)
     }
 }
+
+private fun Zone.toDraft() = ZoneDraft(id, name, latitude, longitude, radiusMeters, shared)
+
+/** The line under a zone's name in the lists. */
+fun zoneDetail(zone: Zone): String =
+    if (zone.shared) "All children · ${zone.radiusMeters} m around the centre" else "${zone.radiusMeters} m around the centre"
 
 /**
  * The zones of one child phone on a map. A parent with full control adds, moves, resizes
@@ -92,6 +100,8 @@ fun ZonesScreen(
     zones: List<Zone>,
     location: ChildLocation?,
     busy: Boolean,
+    /** The other children of the family; a zone can be shared with them when there are any. */
+    otherChildren: List<String> = emptyList(),
     /** Off in the demo, whose made-up family lives far from wherever this phone is. */
     useMyPosition: Boolean,
     /**
@@ -109,8 +119,7 @@ fun ZonesScreen(
             when {
                 start == null -> null
                 start.isEmpty() -> ZoneDraft("", "", location?.latitude, location?.longitude, Zones.DEFAULT_RADIUS)
-                else -> zones.firstOrNull { it.id == start }
-                    ?.let { ZoneDraft(it.id, it.name, it.latitude, it.longitude, it.radiusMeters) }
+                else -> zones.firstOrNull { it.id == start }?.toDraft()
             },
         )
     }
@@ -203,7 +212,7 @@ fun ZonesScreen(
                     AppCard(
                         onClick = if (canManage) {
                             {
-                                draft = ZoneDraft(zone.id, zone.name, zone.latitude, zone.longitude, zone.radiusMeters)
+                                draft = zone.toDraft()
                                 placeAtMine = false
                                 fit++
                             }
@@ -220,7 +229,7 @@ fun ZonesScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(zone.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "${zone.radiusMeters} m around the centre",
+                                    zoneDetail(zone),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -310,6 +319,28 @@ fun ZonesScreen(
                     valueRange = Zones.MIN_RADIUS.toFloat()..Zones.MAX_RADIUS.toFloat(),
                     steps = (Zones.MAX_RADIUS - Zones.MIN_RADIUS) / Zones.RADIUS_STEP - 1,
                 )
+                // A shared zone shown on a phone with no other children can still be unshared.
+                if (otherChildren.isNotEmpty() || editing.shared) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("For all children", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (editing.shared) {
+                                    "Also on ${otherChildren.joinToString(", ").ifEmpty { "every child phone" }}. Changes here apply to all of them."
+                                } else {
+                                    "Use this zone for ${otherChildren.joinToString(", ")} too, instead of drawing it again."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = editing.shared, onCheckedChange = { draft = editing.copy(shared = it) })
+                    }
+                }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 ZoneMap(
@@ -363,7 +394,7 @@ fun ZonesScreen(
                         },
                         enabled = !busy,
                         shape = PillShape,
-                    ) { Text("Delete") }
+                    ) { Text(if (zones.firstOrNull { it.id == editing.id }?.shared == true) "Delete for all" else "Delete") }
                 }
                 Button(
                     onClick = {

@@ -139,4 +139,44 @@ class ZonesTest {
         assertEquals(added.size, renamed.size)
         assertEquals("Swimming", renamed.last().name)
     }
+
+    @Test
+    fun aSharedZoneGoesOnEveryPhoneAndUnsharingKeepsItOnlyHere() {
+        val school = Zone("s", "School", 51.5, -0.17, 200)
+        val all = mapOf("a" to listOf(school), "b" to emptyList(), "c" to emptyList<Zone>())
+        val home = Zone("h", "Home", 51.51, -0.17, 150, shared = true)
+        val spread = Zones.spread(all, "a", home)
+        assertEquals(listOf(school, home), spread.changes["a"])
+        assertEquals(listOf(home), spread.changes["b"])
+        assertEquals(listOf(home), spread.changes["c"])
+        assertTrue(spread.full.isEmpty())
+
+        val after = all.mapValues { (uid, zones) -> spread.changes[uid] ?: zones }
+        val moved = home.copy(radiusMeters = 300)
+        assertEquals(listOf(moved), Zones.spread(after, "b", moved).changes["c"])
+
+        val unshared = Zones.spread(after, "b", home.copy(shared = false))
+        assertEquals(listOf(home.copy(shared = false)), unshared.changes["b"])
+        assertEquals(listOf(school), unshared.changes["a"])
+        assertEquals(emptyList<Zone>(), unshared.changes["c"])
+    }
+
+    @Test
+    fun aFullPhoneIsSkippedAndNamed() {
+        val many = (1..Zones.MAX_ZONES).map { Zone("z$it", "Z$it", 51.5, -0.17, 100) }
+        val home = Zone("h", "Home", 51.51, -0.17, 150, shared = true)
+        val spread = Zones.spread(mapOf("a" to emptyList(), "b" to many), "a", home)
+        assertEquals(listOf("b"), spread.full)
+        assertEquals(null, spread.changes["b"])
+    }
+
+    @Test
+    fun deletingASharedZoneRemovesItEverywhereButAPlainOneOnlyHere() {
+        val home = Zone("h", "Home", 51.51, -0.17, 150, shared = true)
+        val school = Zone("s", "School", 51.5, -0.17, 200)
+        val all = mapOf("a" to listOf(home, school), "b" to listOf(home))
+        assertEquals(mapOf("a" to listOf(school), "b" to emptyList<Zone>()), Zones.removal(all, "a", "h"))
+        assertEquals(mapOf("a" to listOf(home)), Zones.removal(all, "a", "s"))
+        assertEquals(listOf(home), Zones.sharedOf(all.values))
+    }
 }
