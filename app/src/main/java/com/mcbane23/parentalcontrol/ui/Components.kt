@@ -78,7 +78,10 @@ fun IconBubble(
     }
 }
 
-/** A person's or app's first letter on a tinted background. */
+/**
+ * A person's or app's first letter on a tinted background. People are drawn in a circle
+ * ([CircleShape]), apps in the default rounded square, so the two never look alike.
+ */
 @Composable
 fun Avatar(
     name: String,
@@ -227,7 +230,8 @@ fun RoundIconButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.size(44.dp),
+        // 48dp: the smallest touch target Android recommends.
+        modifier = modifier.size(48.dp),
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -285,8 +289,8 @@ fun AppHeader(
 data class PillTab(val icon: ImageVector, val label: String)
 
 /**
- * The tabs at the bottom of a screen, as one floating pill. The chosen tab is filled and
- * shows its name; the others show their icon only.
+ * The tabs at the bottom of a screen, as one floating pill. Every tab shows its icon with
+ * its name under it, so none has to be guessed from the icon; the chosen one is filled.
  *
  * @param selected the index of the chosen tab, or -1 when the screen shows none of them
  */
@@ -300,33 +304,32 @@ fun PillTabs(tabs: List<PillTab>, selected: Int, onSelect: (Int) -> Unit, modifi
             shadowElevation = 6.dp,
         ) {
             Row(
-                modifier = Modifier.padding(8.dp).height(48.dp),
+                modifier = Modifier.padding(6.dp).height(56.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 tabs.forEachIndexed { index, tab ->
                     val on = index == selected
                     Surface(
                         onClick = { onSelect(index) },
-                        modifier = Modifier.weight(if (on) 1.8f else 1f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         shape = CircleShape,
                         color = if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
                         contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Icon(tab.icon, contentDescription = if (on) null else tab.label, modifier = Modifier.size(22.dp))
-                            if (on) {
-                                Text(
-                                    tab.label,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            // The label below names the tab, so the icon needs no description of its own.
+                            Icon(tab.icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Text(
+                                tab.label,
+                                modifier = Modifier.padding(top = 2.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

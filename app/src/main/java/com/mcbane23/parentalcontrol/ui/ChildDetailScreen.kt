@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
@@ -117,7 +117,8 @@ private enum class ActivityKind(val label: String) { ALL("All"), NOTIFICATIONS("
 /**
  * One child phone, for a parent, on four tabs: today at a glance, the apps with their groups
  * and limits, the map with its zones, and what happened on the phone (notifications and
- * alerts). What is set once for the device opens from the gear at the top.
+ * alerts). What is set once for the device, the activity settings among them, opens from
+ * the phone button at the top.
  */
 @Composable
 fun ChildDetailScreen(
@@ -234,7 +235,7 @@ fun ChildDetailScreen(
                         if (apps.isEmpty()) {
                             if (loaded) item {
                                 EmptyState(
-                                    icon = Icons.Filled.Menu,
+                                    icon = AppIcons.Apps,
                                     title = "No apps yet",
                                     body = "The app list appears after the child's phone has finished setup.",
                                 )
@@ -261,7 +262,9 @@ fun ChildDetailScreen(
                         )
                     }
                     ChildTab.NOTIFICATIONS -> {
-                        item(key = "activity:kinds") { ActivityKinds(activityKind, onSelect = { activityKind = it }) }
+                        item(key = "activity:kinds") {
+                            ActivityKinds(activityKind, onSelect = { activityKind = it }, onOpenSettings = { onSelectTab(ChildTab.DEVICE) })
+                        }
                         if (loaded) when (activityKind) {
                             ActivityKind.ALL -> activityTimeline(
                                 notifications = shownNotifications,
@@ -360,31 +363,7 @@ fun ChildDetailScreen(
                             }
                         }
                     }
-                    // What decides which notifications arrive, under the list they belong to.
-                    ChildTab.NOTIFICATIONS -> {
-                        item(key = "activity:settings") { SectionHeader("Activity settings") }
-                        notificationControls(
-                            childName = child.name,
-                            accessOn = status?.notificationAccess != false,
-                            apps = notificationApps,
-                            canManage = canManage,
-                            push = push,
-                            demo = demo,
-                            busy = busy,
-                            onSetPush = onSetPush,
-                            onChooseApps = { editing = Editing.AppSwitches },
-                        )
-                        item(key = "activity:content") {
-                            ContentFilterCard(
-                                childName = child.name,
-                                settings = contentSettings,
-                                canManage = canManage,
-                                busy = busy,
-                                onChange = onSetContentSettings,
-                                onEditWords = { editing = Editing.ContentWords },
-                            )
-                        }
-                    }
+                    ChildTab.NOTIFICATIONS -> Unit
                     ChildTab.LOCATION -> {
                         item {
                             SectionHeader("Zones") {
@@ -425,7 +404,32 @@ fun ChildDetailScreen(
                             }
                         }
                     }
-                    ChildTab.DEVICE -> Unit
+                    // What decides which notifications arrive and what the content filter looks for.
+                    // It lives here, not under the Activity list, so no one has to scroll past it.
+                    ChildTab.DEVICE -> {
+                        item(key = "activity:settings") { SectionHeader("Activity settings") }
+                        notificationControls(
+                            childName = child.name,
+                            accessOn = status?.notificationAccess != false,
+                            apps = notificationApps,
+                            canManage = canManage,
+                            push = push,
+                            demo = demo,
+                            busy = busy,
+                            onSetPush = onSetPush,
+                            onChooseApps = { editing = Editing.AppSwitches },
+                        )
+                        item(key = "activity:content") {
+                            ContentFilterCard(
+                                childName = child.name,
+                                settings = contentSettings,
+                                canManage = canManage,
+                                busy = busy,
+                                onChange = onSetContentSettings,
+                                onEditWords = { editing = Editing.ContentWords },
+                            )
+                        }
+                    }
                 }
             },
         )
@@ -544,15 +548,15 @@ private fun ChildTabs(selected: ChildTab, onSelect: (ChildTab) -> Unit) {
 
 private fun ChildTab.look(): Pair<ImageVector, String> = when (this) {
     ChildTab.OVERVIEW -> Icons.Filled.Home to "Today"
-    ChildTab.APPS -> Icons.Filled.Menu to "Apps"
+    ChildTab.APPS -> AppIcons.Apps to "Apps"
     ChildTab.NOTIFICATIONS -> Icons.Filled.Notifications to "Activity"
     ChildTab.LOCATION -> Icons.Filled.LocationOn to "Location"
-    ChildTab.DEVICE -> Icons.Filled.Settings to "Device"
+    ChildTab.DEVICE -> AppIcons.Smartphone to "Device"
 }
 
 /**
  * The top of a child's screen: back, the child's name as the way to another child's phone,
- * and the gear for what is set once on this device.
+ * and the phone button for what is set once on this device.
  */
 @Composable
 private fun ChildHeader(
@@ -619,9 +623,10 @@ private fun ChildHeader(
                 }
             }
         }
+        // A phone, not a gear: the gear on the home screen is the parent's own settings.
         RoundIconButton(
-            Icons.Filled.Settings,
-            if (deviceOpen) "Close device settings" else "Device settings",
+            AppIcons.Smartphone,
+            if (deviceOpen) "Close phone settings" else "${child.name}'s phone settings",
             onClick = onOpenDevice,
             selected = deviceOpen,
         )
@@ -631,8 +636,8 @@ private fun ChildHeader(
 /** The three kinds of the Activity tab as a row of chips. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Unit, onOpenSettings: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ActivityKind.entries.forEach { kind ->
             FilterChip(
                 selected = kind == selected,
@@ -640,6 +645,11 @@ private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Un
                 label = { Text(kind.label) },
                 shape = PillShape,
             )
+        }
+        Spacer(Modifier.weight(1f))
+        // The settings themselves are with the phone's settings, below the list they would push down.
+        IconButton(onClick = onOpenSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = "Activity settings")
         }
     }
 }
@@ -903,7 +913,11 @@ private fun StatusCard(status: DeviceStatus?) {
     }
 }
 
-/** Today's time in all apps, and how far each group is into its shared limit. */
+/**
+ * Today's time, and how far each group is into its shared limit. With a Default limit the
+ * ring, the big number and the line under it all speak of the Default group, so the ring's
+ * share always matches the number beside it; the time in all apps follows below.
+ */
 @Composable
 private fun TodayCard(
     status: DeviceStatus?,
@@ -915,31 +929,46 @@ private fun TodayCard(
     val packages = apps.map { it.packageName }
     val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, packages)
     val defaultUsed = used[null] ?: 0L
+    val totalUsed = status?.usedTodayMs ?: 0L
     val limit = rules.dailyLimitMinutes
     AppCard {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                // The ring follows the default group, the one limit most apps share.
                 if (limit != null) UsageRing(defaultUsed / (limit * 60_000f), size = 104.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "Screen time today",
+                        if (limit != null) "$DEFAULT_GROUP_NAME today" else "Screen time today",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(formatDuration(status?.usedTodayMs ?: 0L), style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        formatDuration(if (limit != null) defaultUsed else totalUsed),
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
                     Text(
                         when {
                             !reportedToday -> "The phone has not reported yet today."
                             limit == null -> "in all apps together"
-                            defaultUsed >= limit * 60_000L -> "$DEFAULT_GROUP_NAME limit of ${formatMinutes(limit)} is used up"
-                            else -> "${formatDuration(limit * 60_000L - defaultUsed)} left in $DEFAULT_GROUP_NAME"
+                            defaultUsed >= limit * 60_000L -> "Limit of ${formatMinutes(limit)} is used up"
+                            else -> "${formatDuration(limit * 60_000L - defaultUsed)} left of ${formatMinutes(limit)}"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = onOpenApps, contentPadding = PaddingValues(0.dp)) { Text("Apps and limits") }
+                    TextButton(
+                        onClick = onOpenApps,
+                        // No side padding keeps the words in line with the text above; the height keeps it easy to tap.
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 12.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Apps and limits") }
                 }
+            }
+            if (limit != null && reportedToday) {
+                Text(
+                    "${formatDuration(totalUsed)} in all apps today",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             GroupTime(DEFAULT_GROUP_NAME, used[null] ?: 0L, rules.dailyLimitMinutes)
             rules.groups.forEach { group -> GroupTime(group.name, used[group.id] ?: 0L, group.limitMinutes) }

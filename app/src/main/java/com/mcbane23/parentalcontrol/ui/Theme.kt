@@ -87,7 +87,8 @@ fun AppTheme(content: @Composable () -> Unit) {
 val PillShape: Shape = CircleShape
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF1583D6),
+    // Dark enough for blue text and white-on-blue to reach 4.5:1 (WCAG AA) on cards and ground.
+    primary = Color(0xFF1170BD),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFDCEEFC),
     onPrimaryContainer = Color(0xFF0B4F86),
@@ -154,7 +155,7 @@ private val DarkColors = darkColorScheme(
     outlineVariant = Color(0xFF2B3743),
     inverseSurface = Color(0xFFEDF3F8),
     inverseOnSurface = Color(0xFF111C27),
-    inversePrimary = Color(0xFF1583D6),
+    inversePrimary = Color(0xFF1170BD),
 )
 
 private val AppShapes = Shapes(

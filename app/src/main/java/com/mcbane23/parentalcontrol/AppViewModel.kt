@@ -754,11 +754,14 @@ class AppViewModel(
             for (uid in uids) {
                 launch {
                     combine(
-                        devices.status(familyId, uid),
-                        devices.location(familyId, uid),
+                        combine(devices.status(familyId, uid), devices.location(familyId, uid)) { status, location -> status to location },
                         devices.zones(familyId, uid),
                         devices.alerts(familyId, uid),
-                    ) { status, location, zones, alerts -> ChildSummary(status, location, zones, alerts) }
+                        devices.usage(familyId, uid),
+                        devices.rules(familyId, uid),
+                    ) { (status, location), zones, alerts, usage, rules ->
+                        ChildSummary(status, location, zones, alerts, usage, rules)
+                    }
                         // Without it the home screen only shows less; the child's own screen reports errors.
                         .catch { }
                         .collect { summary -> _state.update { it.copy(summaries = it.summaries + (uid to summary)) } }
