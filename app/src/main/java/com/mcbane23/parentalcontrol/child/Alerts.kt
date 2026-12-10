@@ -49,22 +49,36 @@ object Alerts {
     /** An alert with more to say, such as the content alerts. Its time is replaced by now. */
     fun log(context: Context, alert: Alert) = record(context, alert.copy(timeMillis = System.currentTimeMillis()), 0L)
 
+    /**
+     * The child asks for more time from the block screen. False, and nothing is sent, when
+     * the child already asked within [TIME_REQUEST_GAP_MS], so a parent is not flooded.
+     */
+    fun askForTime(context: Context, appLabel: String, groupName: String?): Boolean = record(
+        context,
+        Alert(AlertType.TIME_REQUEST, System.currentTimeMillis(), app = appLabel.ifBlank { null }, word = groupName),
+        TIME_REQUEST_GAP_MS,
+    )
+
+    const val TIME_REQUEST_GAP_MS = 5 * 60_000L
+
+    /** True when the alert was recorded, false when it was skipped for [minGapMs]. */
     @Synchronized
-    private fun record(context: Context, alert: Alert, minGapMs: Long) {
+    private fun record(context: Context, alert: Alert, minGapMs: Long): Boolean {
         val prefs = prefs(context)
         val now = alert.timeMillis
         val list = AlertLog.decode(prefs.getString(KEY_ALERTS, "").orEmpty())
         val last = list.lastOrNull { it.type == alert.type }
-        if (minGapMs > 0 && last != null && now - last.timeMillis in 0 until minGapMs) return
+        if (minGapMs > 0 && last != null && now - last.timeMillis in 0 until minGapMs) return false
         val updated = AlertLog.add(list, alert)
         prefs.edit().putString(KEY_ALERTS, AlertLog.encode(updated)).apply()
 
-        val family = prefs.getString(KEY_FAMILY, null) ?: return
-        val child = prefs.getString(KEY_CHILD, null) ?: return
+        val family = prefs.getString(KEY_FAMILY, null) ?: return true
+        val child = prefs.getString(KEY_CHILD, null) ?: return true
         runCatching {
-            if (FirebaseApp.getApps(context).isEmpty()) return
+            if (FirebaseApp.getApps(context).isEmpty()) return true
             DeviceRepository(FirebaseFirestore.getInstance()).reportAlerts(family, child, updated)
         }
+        return true
     }
 
     private fun prefs(context: Context) =

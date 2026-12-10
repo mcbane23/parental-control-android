@@ -74,12 +74,16 @@ enum class AlertType {
     CONTENT_WORD,
     /** The model in the app saw what looks like adult content on screen. */
     CONTENT_IMAGE,
+    /** The child asked for more time from the block screen; app and group say what ran out. */
+    TIME_REQUEST,
 }
 
 /**
  * @param zone for the two zone alerts: the name of the zone
- * @param app for the content alerts: the name of the app it was seen in
- * @param word for [AlertType.CONTENT_WORD]: the entry of the list that matched
+ * @param app for the content alerts: the name of the app it was seen in; for
+ *   [AlertType.TIME_REQUEST]: the app whose time ran out
+ * @param word for [AlertType.CONTENT_WORD]: the entry of the list that matched; for
+ *   [AlertType.TIME_REQUEST]: the group whose shared time ran out, if any
  * @param excerpt for [AlertType.CONTENT_WORD]: the text around the word
  * @param score for [AlertType.CONTENT_IMAGE]: how sure the model was, in percent
  */

@@ -18,6 +18,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -25,7 +29,15 @@ import androidx.compose.ui.unit.dp
 import com.mcbane23.parentalcontrol.data.BlockReason
 
 /** The words on the screen that covers an app the rules do not allow right now. */
-data class BlockMessage(val title: String, val body: String) {
+data class BlockMessage(
+    val title: String,
+    val body: String,
+    /** A limit ran out, so the child may ask a parent for more time. */
+    val canAsk: Boolean = false,
+    /** What ran out, for the request: the app's name and its group, if worth naming. */
+    val app: String = "",
+    val group: String? = null,
+) {
     companion object {
         /**
          * @param appLabel the app's name, empty when the lock is not about one app
@@ -36,7 +48,7 @@ data class BlockMessage(val title: String, val body: String) {
             val app = appLabel.ifBlank { "this app" }
             val limit = limitMinutes?.let(::formatMinutes)
             val timeUp = if (appLabel.isBlank()) "Time is up" else "Time is up for $appLabel"
-            return when (reason) {
+            val message = when (reason) {
                 BlockReason.BLOCKED -> BlockMessage(
                     if (appLabel.isBlank()) "This app is blocked" else "$appLabel is blocked",
                     "A parent has blocked this app.",
@@ -69,6 +81,9 @@ data class BlockMessage(val title: String, val body: String) {
                         "the top of the screen. Phone calls still work.",
                 )
             }
+            val limited = reason == BlockReason.APP_LIMIT || reason == BlockReason.GROUP_LIMIT ||
+                reason == BlockReason.DAILY_LIMIT
+            return if (limited) message.copy(canAsk = true, app = appLabel, group = groupName) else message
         }
     }
 }
@@ -80,6 +95,11 @@ fun BlockedScreen(
     onOk: () -> Unit,
     /** Set to offer a button that opens the network settings; used when mobile data is off. */
     onOpenNetwork: (() -> Unit)? = null,
+    /**
+     * Sends the parents a request for more time; false when one was sent a few minutes ago.
+     * Offered only when [BlockMessage.canAsk].
+     */
+    onAskForTime: ((BlockMessage) -> Boolean)? = null,
 ) {
     AppTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -105,6 +125,25 @@ fun BlockedScreen(
                     if (onOpenNetwork != null) {
                         Button(onClick = onOpenNetwork, modifier = wide, shape = shape) {
                             Text("Open network settings")
+                        }
+                        OutlinedButton(onClick = onOk, modifier = wide, shape = shape) { Text("OK") }
+                    } else if (onAskForTime != null && message.canAsk) {
+                        // Null until asked; then whether it went out or was asked shortly before.
+                        var sent by remember(message) { mutableStateOf<Boolean?>(null) }
+                        when (sent) {
+                            null -> Button(onClick = { sent = onAskForTime(message) }, modifier = wide, shape = shape) {
+                                Text("Ask for more time")
+                            }
+                            else -> Text(
+                                if (sent == true) {
+                                    "Your parents got your request. If they give you more time, you can open the app again."
+                                } else {
+                                    "You already asked a few minutes ago. Your parents have the request."
+                                },
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                         OutlinedButton(onClick = onOk, modifier = wide, shape = shape) { Text("OK") }
                     } else {

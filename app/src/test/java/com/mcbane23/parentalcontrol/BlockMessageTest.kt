@@ -1,8 +1,13 @@
 package com.mcbane23.parentalcontrol
 
+import com.mcbane23.parentalcontrol.data.Alert
+import com.mcbane23.parentalcontrol.data.AlertLog
+import com.mcbane23.parentalcontrol.data.AlertMessages
+import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.BlockReason
 import com.mcbane23.parentalcontrol.ui.BlockMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +53,30 @@ class BlockMessageTest {
     fun worksWithoutAnAppName() {
         assertEquals("Mobile data is off", BlockMessage.of(BlockReason.MOBILE_DATA_OFF, "", null, null).title)
         assertEquals("Time is up", BlockMessage.of(BlockReason.APP_LIMIT, "", null, null).title)
+    }
+
+    @Test
+    fun onlyLimitsCanBeAskedAbout() {
+        val limit = BlockMessage.of(BlockReason.GROUP_LIMIT, "Minecraft", groupName = "Games", limitMinutes = 60)
+        assertTrue(limit.canAsk)
+        assertEquals("Minecraft", limit.app)
+        assertEquals("Games", limit.group)
+        assertTrue(BlockMessage.of(BlockReason.DAILY_LIMIT, "Chrome", null, 60).canAsk)
+        assertTrue(BlockMessage.of(BlockReason.APP_LIMIT, "YouTube", null, 30).canAsk)
+        assertFalse(BlockMessage.of(BlockReason.BLOCKED, "TikTok", null, null).canAsk)
+        assertFalse(BlockMessage.of(BlockReason.MOBILE_DATA_OFF, "", null, null).canAsk)
+    }
+
+    @Test
+    fun timeRequestReadsWellOnTheParentPhone() {
+        val text = AlertMessages.alert(Alert(AlertType.TIME_REQUEST, 0L, app = "Minecraft", word = "Games"), "Mia", 0L)
+        assertEquals("Mia: asks for more time", text.title)
+        assertEquals("Time ran out for Minecraft (group Games). Tap to give extra time for today.", text.body)
+    }
+
+    @Test
+    fun timeRequestSurvivesTheAlertList() {
+        val alert = Alert(AlertType.TIME_REQUEST, 5L, app = "YouTube", word = "Videos")
+        assertEquals(listOf(alert), AlertLog.decode(AlertLog.encode(listOf(alert))))
     }
 }

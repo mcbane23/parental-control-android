@@ -95,7 +95,12 @@ class GuardAccessibilityService : AccessibilityService() {
     private val pinOverlay = PinOverlay(this, onCancel = ::pinCancelled)
     private var pinPageMisses = 0
 
-    private val overlay = BlockOverlay(this, onOk = ::blockAcknowledged, onOpenNetwork = ::openNetworkSettings)
+    private val overlay = BlockOverlay(
+        this,
+        onOk = ::blockAcknowledged,
+        onOpenNetwork = ::openNetworkSettings,
+        onAskForTime = { Alerts.askForTime(this, it.app, it.group) },
+    )
 
     private val content = ScreenContentWatcher(
         service = this,

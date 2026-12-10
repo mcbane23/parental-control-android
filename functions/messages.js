@@ -56,6 +56,14 @@ const TEXTS = {
       return `${what} appeared in ${appOf(e)}${quote}.`;
     },
   },
+  TIME_REQUEST: {
+    title: (name) => `${name}: asks for more time`,
+    body: (_zone, e) => {
+      const what = e && typeof e.app === 'string' && e.app.trim() ? `for ${e.app}` : 'on the phone';
+      const group = e && typeof e.word === 'string' && e.word.trim() ? ` (group ${e.word})` : '';
+      return `Time ran out ${what}${group}. Tap to give extra time for today.`;
+    },
+  },
   CONTENT_IMAGE: {
     title: (name, _zone, e) => `${name}: possible adult image in ${appOf(e)}`,
     body: (_zone, e) => {

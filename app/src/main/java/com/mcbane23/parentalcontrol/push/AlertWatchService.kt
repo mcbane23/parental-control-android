@@ -171,9 +171,21 @@ class AlertWatchService : Service() {
                 alert.zone != null -> "${child.uid}-ZONE-${alert.zone}"
                 alert.type == AlertType.CONTENT_WORD -> "${child.uid}-WORD-${alert.word}-${alert.app}"
                 alert.type == AlertType.CONTENT_IMAGE -> "${child.uid}-IMAGE-${alert.app}"
+                // One request at a time: a new one replaces the last.
+                alert.type == AlertType.TIME_REQUEST -> "${child.uid}-TIME"
                 else -> "${child.uid}-${alert.type.name}"
             }
-            PushNotifications.show(this, text.title, text.body, tag = tag, childUid = child.uid)
+            val request = alert.type == AlertType.TIME_REQUEST
+            PushNotifications.show(
+                this,
+                text.title,
+                text.body,
+                tag = tag,
+                childUid = child.uid,
+                // A request for time opens the child's Today tab with the extra time ready.
+                tab = if (request) ChildTab.OVERVIEW else ChildTab.NOTIFICATIONS,
+                askExtra = request,
+            )
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
     }

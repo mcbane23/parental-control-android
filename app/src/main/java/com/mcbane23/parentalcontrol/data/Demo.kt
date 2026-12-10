@@ -106,6 +106,7 @@ object Demo {
                 batteryPercent = 76,
             ),
             alerts = listOf(
+                Alert(AlertType.TIME_REQUEST, nowMillis - 4 * MINUTE, app = "YouTube"),
                 Alert(AlertType.CONTENT_WORD, nowMillis - 12 * MINUTE, app = "Chrome", word = "casino", excerpt = "Play at the best online casino tonight, 100% bonus on your first deposit"),
                 Alert(AlertType.ZONE_ENTER, nowMillis - 25 * MINUTE, "Park"),
                 Alert(AlertType.ZONE_EXIT, nowMillis - 40 * MINUTE, "School"),
