@@ -37,6 +37,9 @@ object Demo {
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
 
+    /** The family home, a zone shared by both children. */
+    private val DEMO_HOME = Zone("demo-zone-home", "Home", 51.5145, -0.1760, 150, shared = true)
+
     val family = Family(id = "demo-family", name = "Demo family", ownerUid = PARENT_UID)
 
     val parents: List<Member> = listOf(
@@ -107,9 +110,9 @@ object Demo {
                 Alert(AlertType.PIN_USED, nowMillis - 3 * HOUR),
                 Alert(AlertType.SETTINGS_BLOCKED, nowMillis - 26 * HOUR),
             ),
-            // She is in the park now, and left school a while ago.
+            // She is in the park now, and left school a while ago. Home is shared with Leo.
             zones = listOf(
-                Zone("demo-zone-1", "Home", 51.5145, -0.1760, 150),
+                DEMO_HOME,
                 Zone("demo-zone-2", "School", 51.5008, -0.1770, 200),
                 Zone("demo-zone-3", "Park", 51.5079, -0.1657, 300),
             ),
@@ -147,6 +150,7 @@ object Demo {
             apps = leoApps,
             history = history(day, leoApps),
             rules = ChildRules(),
+            zones = listOf(DEMO_HOME),
             location = ChildLocation(
                 latitude = 51.5010,
                 longitude = -0.1246,
