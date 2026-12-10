@@ -7,6 +7,10 @@ data class ChildSummary(
     val zones: List<Zone> = emptyList(),
     /** Newest first. */
     val alerts: List<Alert> = emptyList(),
+    /** The time per app, for how far the Default group is into its limit. */
+    val usage: UsageReport = UsageReport(),
+    /** Null until read; only the Default limit and the groups are used here. */
+    val rules: ChildRules? = null,
 ) {
     /** The zone the phone was last seen in, if any. */
     val zone: Zone? get() = location?.let { Zones.at(zones, it.latitude, it.longitude) }

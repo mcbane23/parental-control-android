@@ -59,6 +59,7 @@ import com.mcbane23.parentalcontrol.data.PairingCode
 import com.mcbane23.parentalcontrol.data.PairingCodes
 import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
+import com.mcbane23.parentalcontrol.data.RuleEngine
 
 /** Alerts shown on the home screen before "Show more" is tapped, and after. */
 private const val ALERTS_SHORT = 4
@@ -234,6 +235,7 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
+                DefaultLimitLine(summary)
             }
             Text(
                 line,
@@ -243,6 +245,29 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * How far the Default group is into its limit, as on the child's Today tab, so "2h 35m today"
+ * above it can be read against something. Nothing when there is no Default limit.
+ */
+@Composable
+private fun DefaultLimitLine(summary: ChildSummary?) {
+    val rules = summary?.rules ?: return
+    val limit = rules.dailyLimitMinutes ?: return
+    val apps = summary.usage.apps
+    val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, apps.map { it.packageName })[null] ?: 0L
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(DEFAULT_GROUP_NAME, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(
+                "${formatDuration(used)} of ${formatMinutes(limit)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        UsageBar(used / (limit * 60_000f))
     }
 }
 
@@ -323,7 +348,7 @@ fun ParentSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Avatar(parent.name, size = 36.dp)
+                            Avatar(parent.name, size = 36.dp, shape = CircleShape)
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     if (parent.uid == myUid) "${parent.name} (you)" else parent.name,

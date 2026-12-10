@@ -148,7 +148,11 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                                 myUid = screen.myUid,
                                 members = state.members,
                                 summaries = state.summaries.mapValues { (_, summary) ->
-                                    summary.copy(status = summary.status?.let { UsageHistory.statusOn(it, today) })
+                                    summary.copy(
+                                        status = summary.status?.let { UsageHistory.statusOn(it, today) },
+                                        usage = summary.usage.copy(apps = UsageHistory.appsOn(summary.usage, today)),
+                                        rules = summary.rules?.let { RuleEngine.forDay(it, today) },
+                                    )
                                 },
                                 busy = state.busy,
                                 demo = state.demo,
