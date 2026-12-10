@@ -152,7 +152,8 @@ class AppViewModel(
     private var demoChildren: List<DemoChild> = emptyList()
 
     /** The child and tab a tapped notification asked for, until the family is loaded. */
-    private var pendingOpen: Pair<String, ChildTab>? = null
+    /** A child's uid, the tab, and whether to offer extra time, from a tapped notification. */
+    private var pendingOpen: Triple<String, ChildTab, Boolean>? = null
 
     init {
         if (repo == null) {
@@ -379,14 +380,14 @@ class AppViewModel(
      * wherever the app is. Right after the app starts the family is not loaded yet, so the
      * wish is kept and followed as soon as it is.
      */
-    fun openFromNotification(childUid: String, tab: ChildTab) {
-        pendingOpen = childUid to tab
+    fun openFromNotification(childUid: String, tab: ChildTab, askExtra: Boolean = false) {
+        pendingOpen = Triple(childUid, tab, askExtra)
         // The notification is about the real family, so the made-up one gives way.
         if (_state.value.demo) exitDemo() else openPending()
     }
 
     private fun openPending() {
-        val (childUid, tab) = pendingOpen ?: return
+        val (childUid, tab, askExtra) = pendingOpen ?: return
         val state = _state.value
         val screen = state.screen
         val (family, myUid) = when (screen) {
@@ -404,13 +405,13 @@ class AppViewModel(
         pendingOpen = null
         val child = state.members.firstOrNull { it.uid == childUid && it.role == Role.CHILD } ?: return
         if (screen is Screen.ChildDetail && screen.child.uid == childUid) {
-            _state.update { it.copy(screen = screen.copy(child = child, tab = tab, visit = screen.visit + 1)) }
+            _state.update { it.copy(screen = screen.copy(child = child, tab = tab, visit = screen.visit + 1, askExtra = askExtra)) }
             return
         }
         stopWatchingChild()
         _state.update {
             it.copy(
-                screen = Screen.ChildDetail(family, myUid, child, tab, visit = 1),
+                screen = Screen.ChildDetail(family, myUid, child, tab, visit = 1, askExtra = askExtra),
                 pairingCode = null,
                 addingChild = false,
             )

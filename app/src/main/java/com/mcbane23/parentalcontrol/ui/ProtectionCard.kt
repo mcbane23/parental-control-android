@@ -179,4 +179,6 @@ fun describeAlert(alert: Alert): String = when (alert.type) {
     AlertType.LOCATION_OFF -> "Location was switched off in the phone's settings."
     AlertType.CONTENT_WORD -> AlertMessages.wordText(alert.word, alert.app ?: "an app", alert.excerpt)
     AlertType.CONTENT_IMAGE -> AlertMessages.imageText(alert.app ?: "an app", alert.score)
+    AlertType.TIME_REQUEST -> "Asked for more time. " + AlertMessages.timeRequestText(alert.app, alert.word)
+        .removeSuffix(" Tap to give extra time for today.")
 }

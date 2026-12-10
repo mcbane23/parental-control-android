@@ -49,6 +49,7 @@ class BlockedActivity : ComponentActivity() {
                 message = message,
                 onOk = ::goHome,
                 onOpenNetwork = if (reason == BlockReason.MOBILE_DATA_OFF) ::openNetworkSettings else null,
+                onAskForTime = { Alerts.askForTime(this, it.app, it.group) },
             )
         }
     }

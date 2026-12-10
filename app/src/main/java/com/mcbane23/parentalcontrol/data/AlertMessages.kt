@@ -47,6 +47,7 @@ object AlertMessages {
                 wordText(word, where, excerpt)
             AlertType.CONTENT_IMAGE -> "possible adult image in $where" to
                 imageText(where, score)
+            AlertType.TIME_REQUEST -> "asks for more time" to timeRequestText(app, word)
         }
         val age = nowMillis - atMillis
         val body = if (age > LATE_MS) "$text This happened ${ago(age)}." else text
@@ -62,6 +63,13 @@ object AlertMessages {
         val what = word?.takeIf { it.isNotBlank() }?.let { "\"${it.trimEnd('*')}\"" } ?: "A word from your list"
         val quote = excerpt?.takeIf { it.isNotBlank() }?.let { ": “$it”" }.orEmpty()
         return "$what appeared in $app$quote."
+    }
+
+    /** "Time ran out for YouTube (group Games). Tap to give extra time for today." */
+    fun timeRequestText(app: String?, group: String?): String {
+        val what = app?.takeIf { it.isNotBlank() }?.let { "for $it" } ?: "on the phone"
+        val inGroup = group?.takeIf { it.isNotBlank() }?.let { " (group $it)" }.orEmpty()
+        return "Time ran out $what$inGroup. Tap to give extra time for today."
     }
 
     fun imageText(app: String, score: Int?): String {

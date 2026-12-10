@@ -63,6 +63,6 @@ class MainActivity : ComponentActivity() {
         val tab = intent.getStringExtra(PushNotifications.EXTRA_CHILD_TAB)
             ?.let { name -> ChildTab.entries.firstOrNull { it.name == name } }
             ?: ChildTab.NOTIFICATIONS
-        viewModel.openFromNotification(childUid, tab)
+        viewModel.openFromNotification(childUid, tab, intent.getBooleanExtra(PushNotifications.EXTRA_ASK_EXTRA, false))
     }
 }

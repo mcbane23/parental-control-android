@@ -63,6 +63,8 @@ object PushNotifications {
     /** Says in the intent of a tapped notification which child's screen to open, and on which tab. */
     const val EXTRA_CHILD_UID = "open_child_uid"
     const val EXTRA_CHILD_TAB = "open_child_tab"
+    /** The child asked for more time: open the extra time at once. */
+    const val EXTRA_ASK_EXTRA = "open_ask_extra"
 
     /**
      * @param tag a newer notification with the same tag replaces the older one
@@ -77,6 +79,7 @@ object PushNotifications {
         channelId: String = CHANNEL_ID,
         childUid: String? = null,
         tab: ChildTab = ChildTab.NOTIFICATIONS,
+        askExtra: Boolean = false,
     ) {
         ensureChannel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -84,10 +87,13 @@ object PushNotifications {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (childUid != null) {
             intent.putExtra(EXTRA_CHILD_UID, childUid).putExtra(EXTRA_CHILD_TAB, tab.name)
+                .putExtra(EXTRA_ASK_EXTRA, askExtra)
             // Android tells pending intents apart by this address, not by the extras: without
             // it every notification would open the child of the latest one.
             intent.data = Uri.Builder().scheme("parentalcontrol").authority("child")
-                .appendPath(childUid).appendPath(tab.name).build()
+                .appendPath(childUid).appendPath(tab.name)
+                .apply { if (askExtra) appendPath("extra") }
+                .build()
         }
         val open = PendingIntent.getActivity(
             context,

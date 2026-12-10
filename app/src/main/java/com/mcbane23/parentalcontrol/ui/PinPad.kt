@@ -83,9 +83,9 @@ fun PinPad(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         IconBubble(Icons.Filled.Lock, size = 48.dp)
-                        Text("Parent PIN", style = MaterialTheme.typography.titleLarge)
+                        Text(tr("Parent PIN", "Roditeljski PIN"), style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Enter the parent PIN to continue.",
+                            tr("Enter the parent PIN to continue.", "Unesi roditeljski PIN za nastavak."),
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -98,7 +98,7 @@ fun PinPad(
                             style = MaterialTheme.typography.bodyMedium,
                             minLines = if (wide) 2 else 1,
                         )
-                        if (wide) TextButton(onClick = onCancel) { Text("Cancel") }
+                        if (wide) TextButton(onClick = onCancel) { Text(tr("Cancel", "Otkaži")) }
                     }
                 }
                 val scroll = Modifier.verticalScroll(rememberScrollState()).padding(24.dp)
@@ -119,7 +119,7 @@ fun PinPad(
                     ) {
                         info()
                         Keys(enabled, keyHeight, onDigit, onDelete)
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        TextButton(onClick = onCancel) { Text(tr("Cancel", "Otkaži")) }
                     }
                 }
             }
@@ -155,7 +155,7 @@ private fun Keys(enabled: Boolean, keyHeight: Dp, onDigit: (Char) -> Unit, onDel
         Row(horizontalArrangement = gap) {
             Spacer(Modifier.size(KeyWidth, keyHeight))
             Key("0", keyHeight, enabled) { onDigit('0') }
-            Key("⌫", keyHeight, enabled, description = "Delete", onClick = onDelete)
+            Key("⌫", keyHeight, enabled, description = tr("Delete", "Obriši"), onClick = onDelete)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol.child
 
+import com.mcbane23.parentalcontrol.ui.tr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +64,7 @@ fun PinPrompt(onUnlocked: () -> Unit, onCancel: () -> Unit, dimmed: Boolean) {
             onUnlocked()
         } else if (final) {
             pin = ""
-            message = "Wrong PIN."
+            message = tr("Wrong PIN.", "Pogrešan PIN.")
             if (GuardState.wrongAttempt()) {
                 Alerts.log(context, AlertType.PIN_WRONG)
                 waitSeconds = GuardState.lockoutSeconds()
@@ -74,7 +75,7 @@ fun PinPrompt(onUnlocked: () -> Unit, onCancel: () -> Unit, dimmed: Boolean) {
     PinPad(
         entered = pin.length,
         length = ParentPin.knownLength(pinLength),
-        note = if (waitSeconds > 0) "Too many wrong PINs. Try again in $waitSeconds s." else message,
+        note = if (waitSeconds > 0) tr("Too many wrong PINs. Try again in $waitSeconds s.", "Previše pogrešnih PIN-ova. Pokušaj ponovo za $waitSeconds s.") else message,
         enabled = waitSeconds == 0 && !checking,
         dimmed = dimmed,
         onDigit = { digit ->

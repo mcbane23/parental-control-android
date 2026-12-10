@@ -33,6 +33,8 @@ class BlockOverlay(
     private val onOk: () -> Unit,
     /** The child asked for the network settings. The overlay is already gone. */
     private val onOpenNetwork: () -> Unit,
+    /** The child asked for more time; false when that was already asked shortly before. */
+    private val onAskForTime: (BlockMessage) -> Boolean,
 ) {
     private var view: ComposeView? = null
     private var owner: OverlayOwner? = null
@@ -61,6 +63,7 @@ class BlockOverlay(
                     message = this@BlockOverlay.message,
                     onOk = { hide(); onOk() },
                     onOpenNetwork = if (networkButton) ({ hide(); onOpenNetwork() }) else null,
+                    onAskForTime = onAskForTime,
                 )
             }
         }

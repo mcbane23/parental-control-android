@@ -1,5 +1,6 @@
 package com.mcbane23.parentalcontrol.child
 
+import com.mcbane23.parentalcontrol.ui.tr
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
@@ -14,7 +15,10 @@ import com.mcbane23.parentalcontrol.data.AlertType
 class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
-        "Parental Control can be uninstalled after this. The parents will be told."
+        tr(
+            "Parental Control can be uninstalled after this. The parents will be told.",
+            "Posle ovoga Parental Control može da se deinstalira. Roditelji će biti obavešteni.",
+        )
 
     override fun onDisabled(context: Context, intent: Intent) {
         Alerts.log(context, AlertType.ADMIN_OFF)
@@ -32,7 +36,10 @@ class AdminReceiver : DeviceAdminReceiver() {
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component(context))
                 .putExtra(
                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Stops Parental Control from being uninstalled from this phone without a parent.",
+                    tr(
+                        "Stops Parental Control from being uninstalled from this phone without a parent.",
+                        "Sprečava da se Parental Control deinstalira sa ovog telefona bez roditelja.",
+                    ),
                 )
     }
 }

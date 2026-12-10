@@ -83,3 +83,9 @@ test('every alert type of the app has a text', () => {
   assert.ok(types.length >= 7);
   assert.deepEqual(Object.keys(TEXTS).sort(), types.sort());
 });
+
+test('a request for time names the app and its group', () => {
+  const ask = alertMessage('TIME_REQUEST', 'Mia', 0, 0, undefined, { app: 'Minecraft', word: 'Games' });
+  assert.equal(ask.title, 'Mia: asks for more time');
+  assert.equal(ask.body, 'Time ran out for Minecraft (group Games). Tap to give extra time for today.');
+});

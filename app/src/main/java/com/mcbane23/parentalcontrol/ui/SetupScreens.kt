@@ -233,8 +233,11 @@ fun ChildPairingScreen(
     ScreenColumn {
         ScreenIntro(
             icon = Icons.Filled.Phone,
-            title = "Pair this phone",
-            body = "On a parent's phone, tap \"Add child's phone\". Then scan this QR code with it, or type the code below.",
+            title = tr("Pair this phone", "Poveži ovaj telefon"),
+            body = tr(
+                "On a parent's phone, tap \"Add child's phone\". Then scan this QR code with it, or type the code below.",
+                "Na telefonu roditelja dodirni \"Add child's phone\". Zatim njime skeniraj ovaj QR kod ili ukucaj kod ispod.",
+            ),
         )
         when {
             code != null -> {
@@ -253,8 +256,12 @@ fun ChildPairingScreen(
                     )
                 }
                 Text(
-                    "The code works once and is replaced by a new one every ${PairingCodes.VALID_MINUTES - 1} minutes. " +
-                        "This screen moves on by itself when the phone is paired.",
+                    tr(
+                        "The code works once and is replaced by a new one every ${PairingCodes.VALID_MINUTES - 1} minutes. " +
+                            "This screen moves on by itself when the phone is paired.",
+                        "Kod važi jednom i menja se novim na svakih ${PairingCodes.VALID_MINUTES - 1} minuta. " +
+                            "Ovaj ekran sam ide dalje kada se telefon poveže.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -265,18 +272,18 @@ fun ChildPairingScreen(
                 enabled = !busy,
                 shape = PillShape,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Try again") }
+            ) { Text(tr("Try again", "Pokušaj ponovo")) }
             else -> {
                 CircularProgressIndicator()
                 Text(
-                    "Getting a code. This needs an internet connection.",
+                    tr("Getting a code. This needs an internet connection.", "Preuzimam kod. Za ovo je potreban internet."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
         }
-        TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
+        TextButton(onClick = onBack, enabled = !busy) { Text(tr("Back", "Nazad")) }
     }
 }
 

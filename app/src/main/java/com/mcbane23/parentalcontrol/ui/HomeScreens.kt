@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mcbane23.parentalcontrol.data.Alert
+import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.ChildSummary
 import com.mcbane23.parentalcontrol.data.DeviceHealth
 import com.mcbane23.parentalcontrol.data.Family
@@ -183,7 +184,11 @@ fun ParentHomeScreen(
                             AlertRow(
                                 alert = alert,
                                 childName = child.name,
-                                modifier = Modifier.clickable { onOpenChild(child) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .clickable {
+                                        if (alert.type == AlertType.TIME_REQUEST && canManage) onExtraTime(child) else onOpenChild(child)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                             )
                         }
                     }
