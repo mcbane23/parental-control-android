@@ -32,7 +32,11 @@ Step 3 has started:
 
 - With "Keep mobile data on", the child phone locks its apps while mobile data is switched
   off or flight mode is on. It never does so on Wi-Fi, on a device without a SIM, or when
-  there is simply no signal. Phone calls and Settings stay reachable.
+  there is simply no signal. Phone calls and Settings stay reachable. While mobile data is
+  on and a parent PIN is set, the Mobile data and Flight mode buttons of the quick settings
+  and their rows in Settings (mobile networks, SIM manager, flight mode) are covered and
+  ask for the PIN; Wi-Fi stays usable. Once data is off they are free again, so it can be
+  switched back on. Voice assistants, the power menu and pulling the SIM are not caught.
 - Uninstall protection: the app is a device admin app (with no admin powers), so Android
   refuses to uninstall it. The accessibility service covers the settings screens about the
   app itself (app info, uninstall, device admin, accessibility, permissions) with a PIN pad

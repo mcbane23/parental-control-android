@@ -48,6 +48,8 @@ object AlertMessages {
             AlertType.CONTENT_IMAGE -> "possible adult image in $where" to
                 imageText(where, score)
             AlertType.TIME_REQUEST -> "asks for more time" to timeRequestText(app, word)
+            AlertType.DATA_SWITCH_BLOCKED -> "tried to switch off mobile data" to
+                "Someone tried to switch off mobile data or turn on flight mode and was asked for the parent PIN."
         }
         val age = nowMillis - atMillis
         val body = if (age > LATE_MS) "$text This happened ${ago(age)}." else text
