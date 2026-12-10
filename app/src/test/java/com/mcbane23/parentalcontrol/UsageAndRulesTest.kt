@@ -189,7 +189,8 @@ class UsageAndRulesTest {
             ),
         )
         val all = setOf("game", "math", "video")
-        val usage = mapOf("game" to 70 * min, "math" to 300 * min, "video" to 25 * min)
+        // "game" and "video" share the default group: 85 min of its 60, or of 90 today.
+        val usage = mapOf("game" to 60 * min, "math" to 300 * min, "video" to 25 * min)
 
         val today = RuleEngine.forDay(rules, "2026-12-10")
         assertEquals(90, today.dailyLimitMinutes)
