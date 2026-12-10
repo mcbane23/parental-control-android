@@ -92,6 +92,8 @@ object Demo {
                 pinSalt = "demo",
                 pinHash = "demo",
                 pinLength = 4,
+                // A parent gave half an hour more of YouTube, for today only.
+                extraToday = ExtraTime(day, mapOf(ExtraTime.appKey("com.google.android.youtube") to 30)),
             ),
             location = ChildLocation(
                 latitude = 51.5079,

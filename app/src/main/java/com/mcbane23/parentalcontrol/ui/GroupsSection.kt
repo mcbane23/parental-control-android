@@ -37,6 +37,7 @@ import com.mcbane23.parentalcontrol.data.AppGroups
 import com.mcbane23.parentalcontrol.data.AppRule
 import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.ExtraTime
 import com.mcbane23.parentalcontrol.data.RuleEngine
 
 const val DEFAULT_GROUP_NAME = "Default group"
@@ -108,6 +109,10 @@ fun AppRuleDialog(
     app: AppUsage,
     rule: AppRule,
     rules: ChildRules,
+    /** Extra minutes on the app's own limit for today, [ExtraTime.UNLIMITED], or null. */
+    extraToday: Int? = null,
+    /** Opens the extra time for today on the app's own limit, which is passed in. */
+    onExtraToday: ((limitMinutes: Int) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (blocked: Boolean, group: String?, limitMinutes: Int?) -> Unit,
 ) {
@@ -172,6 +177,20 @@ fun AppRuleDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.padding(top = 12.dp),
                 )
+                // Only for the limit as it is saved: a new limit has to be saved first.
+                val savedLimit = rule.limitMinutes
+                if (onExtraToday != null && savedLimit != null && !rule.blocked) {
+                    if (extraToday != null) {
+                        Text(
+                            "${extraLabel(extraToday)} for today only.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    TextButton(onClick = { onExtraToday(savedLimit) }) {
+                        Text(if (extraToday == null) "Extra time today" else "Change extra time")
+                    }
+                }
             }
         },
         confirmButton = {
@@ -278,5 +297,80 @@ fun GroupAppsDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** "+30 min" or "No limit" for extra time given for one day. */
+fun extraLabel(extra: Int): String =
+    if (extra == ExtraTime.UNLIMITED) "No limit" else "+${formatMinutes(extra)}"
+
+/** The choices of extra time: minutes, then the whole limit lifted for the day. */
+private val EXTRA_CHOICES = listOf(15, 30, 60, 120, ExtraTime.UNLIMITED)
+
+/**
+ * Extra time on one limit for today only. The limit itself is not changed, so from tomorrow
+ * the usual one applies again without anybody having to remember it.
+ *
+ * @param current extra minutes already given today, [ExtraTime.UNLIMITED], or null
+ * @param onSave the extra time for today, or null to take it away
+ */
+@Composable
+fun ExtraTimeDialog(
+    name: String,
+    limitMinutes: Int,
+    current: Int?,
+    onDismiss: () -> Unit,
+    onSave: (Int?) -> Unit,
+) {
+    var choice by remember { mutableStateOf(current ?: EXTRA_CHOICES[1]) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Extra time today") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "$name: ${formatMinutes(limitMinutes)} a day. The extra time is for today only; " +
+                        "from tomorrow ${formatMinutes(limitMinutes)} applies again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                (EXTRA_CHOICES + listOfNotNull(current?.takeIf { it !in EXTRA_CHOICES })).forEach { minutes ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = choice == minutes, role = Role.RadioButton, onClick = { choice = minutes })
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == minutes, onClick = null, modifier = Modifier.padding(8.dp))
+                        Column {
+                            Text(
+                                if (minutes == ExtraTime.UNLIMITED) "No limit today" else extraLabel(minutes),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                if (minutes == ExtraTime.UNLIMITED) {
+                                    "Can be used all day"
+                                } else {
+                                    "${formatMinutes(limitMinutes + minutes)} today"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(choice) }, enabled = choice != current) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onSave(null) }) { Text("Take back") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }
