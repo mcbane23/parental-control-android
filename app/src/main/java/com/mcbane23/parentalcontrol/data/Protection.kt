@@ -76,6 +76,8 @@ enum class AlertType {
     CONTENT_IMAGE,
     /** The child asked for more time from the block screen; app and group say what ran out. */
     TIME_REQUEST,
+    /** Someone tried to reach the mobile data, flight mode or SIM switches and was asked for the PIN. */
+    DATA_SWITCH_BLOCKED,
 }
 
 /**
@@ -168,4 +170,74 @@ object SettingsGuard {
         val others = texts.filterTo(HashSet()) { it in otherLabels }
         return others.size < LIST_THRESHOLD
     }
+}
+
+/**
+ * Decides, from the words on screen, where the switches are that could cut the child phone
+ * off from mobile data: the Mobile data and Flight mode buttons of the quick settings, and
+ * the rows and pages for them in Settings. English and Serbian (Latin and Cyrillic), as
+ * Samsung and plain Android word them. Labels are compared whole, so a longer sentence
+ * that merely mentions mobile data does not count.
+ */
+object DataSwitchGuard {
+    /** Buttons in the quick settings that switch the phone off the mobile network. */
+    val TILE_LABELS = setOf(
+        "mobile data", "cellular data", "flight mode", "airplane mode", "aeroplane mode",
+        "mobilni podaci", "režim letenja", "režim rada u avionu", "avionski režim", "režim za avion",
+        "мобилни подаци", "режим летења", "режим рада у авиону", "авионски режим", "режим за авион",
+    )
+
+    /** Rows in Settings that lead to those switches, or are them. */
+    val ROW_LABELS = TILE_LABELS + setOf(
+        "mobile networks", "mobile network", "sim manager", "sim card manager", "sims", "sim cards",
+        "mobilne mreže", "mobilna mreža", "menadžer sim kartica", "upravljanje sim karticama", "sim kartice",
+        "мобилне мреже", "мобилна мрежа", "менаџер sim картица", "управљање sim картицама", "sim картице",
+    )
+
+    /**
+     * Words found only on the pages behind those rows (roaming, network mode, access point
+     * names, the preferred SIM). Such a page is covered whole with the PIN pad.
+     */
+    val PAGE_MARKERS = setOf(
+        "data roaming", "roaming", "network mode", "preferred network type", "access point names",
+        "preferred sim card", "preferred sim",
+        "roming podataka", "roming", "prenos podataka u romingu", "režim mreže", "mrežni režim",
+        "željeni tip mreže", "nazivi pristupnih tačaka", "imena pristupnih tačaka",
+        "роминг података", "роминг", "пренос података у ромингу", "режим мреже", "мрежни режим",
+        "жељени тип мреже", "називи приступних тачака", "имена приступних тачака",
+    )
+
+    /** At most this much may follow a label, such as the ", On" a quick settings button adds. */
+    private const val MAX_SUFFIX = 16
+
+    /**
+     * Whether the switches need guarding right now: only while the phone has mobile data
+     * on. Once it is off or flight mode is on, the child must be able to switch it back.
+     */
+    fun shouldGuard(required: Boolean, state: ConnectionState): Boolean =
+        required && state.telephony && state.simPresent && state.mobileDataOn && !state.airplaneMode
+
+    fun normalize(text: String): String =
+        text.lowercase(java.util.Locale.ROOT).replace(Regex("[\\s\u00a0]+"), " ").trim()
+
+    /** True when [text] is one of [labels], maybe followed by a short state such as ", On". */
+    fun matches(text: String, labels: Set<String>): Boolean {
+        val n = normalize(text)
+        if (n in labels) return true
+        return labels.any { label ->
+            n.length <= label.length + MAX_SUFFIX && n.startsWith(label) &&
+                n[label.length] in SEPARATORS
+        }
+    }
+
+    fun isTile(text: String): Boolean = matches(text, TILE_LABELS)
+    fun isRow(text: String): Boolean = matches(text, ROW_LABELS)
+    fun isPageMarker(text: String): Boolean = normalize(text) in PAGE_MARKERS
+
+    /** Apps that show the phone's network settings. */
+    fun isNetworkSettingsPackage(pkg: String): Boolean =
+        pkg == "com.android.settings" || pkg == "com.android.phone" ||
+            pkg.contains("telephonyui") || pkg.contains("simcard") || pkg.endsWith(".settings")
+
+    private val SEPARATORS = setOf(' ', ',', '.', ';', ':')
 }

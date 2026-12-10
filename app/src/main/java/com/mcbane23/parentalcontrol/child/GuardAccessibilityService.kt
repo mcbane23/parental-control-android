@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.database.ContentObserver
+import android.graphics.Rect
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
@@ -26,7 +27,9 @@ import com.mcbane23.parentalcontrol.R
 import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.BlockReason
 import com.mcbane23.parentalcontrol.data.ChildRules
+import com.mcbane23.parentalcontrol.data.ConnectionState
 import com.mcbane23.parentalcontrol.data.DataLock
+import com.mcbane23.parentalcontrol.data.DataSwitchGuard
 import com.mcbane23.parentalcontrol.data.DeviceRepository
 import com.mcbane23.parentalcontrol.data.FamilyRepository
 import com.mcbane23.parentalcontrol.data.Role
@@ -57,6 +60,8 @@ import kotlin.coroutines.resumeWithException
  * it with [BlockOverlay] when it is not allowed. It also reports usage to the family,
  * locks apps while mobile data is switched off away from Wi-Fi, and covers the settings
  * screens that could remove or switch off this app with a PIN pad for the parent PIN.
+ * While mobile data is on, it also covers the switches that would turn it off (see
+ * [DataSwitchGuard] and [SwitchShields]).
  * On a parent's phone it does nothing.
  */
 class GuardAccessibilityService : AccessibilityService() {
@@ -94,6 +99,12 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastPinPromptAt = 0L
     private val pinOverlay = PinOverlay(this, onCancel = ::pinCancelled)
     private var pinPageMisses = 0
+
+    private val shields = SwitchShields(this, onTap = ::shieldTapped)
+    private var shieldScanJob: Job? = null
+    private var shieldPollJob: Job? = null
+    private var connection: ConnectionState? = null
+    private var connectionReadAt = 0L
 
     private val overlay = BlockOverlay(
         this,
@@ -155,6 +166,13 @@ class GuardAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val changed = event.packageName?.toString()
+        // The quick settings or a settings screen changed, or another window came up.
+        if (familyId != null && (shields.showing || (changed != null && watchesSwitches(changed)) ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+        ) {
+            requestSwitchScan()
+        }
         // The content filter hears about every change on screen; the rest only about new windows.
         if (changed != null && familyId != null) runCatching { content.onChange(changed) }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -189,6 +207,7 @@ class GuardAccessibilityService : AccessibilityService() {
         runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
         overlay.hide()
         pinOverlay.hide()
+        shields.clear()
         content.stop()
         scope.cancel()
         super.onDestroy()
@@ -339,6 +358,7 @@ class GuardAccessibilityService : AccessibilityService() {
         GuardState.pinLength = null
         overlay.hide()
         pinOverlay.hide()
+        shields.clear()
         // Before the protection goes, or switching it off would be recorded as an alert.
         Alerts.forget(this)
         NotificationStore.forget(this)
@@ -495,6 +515,7 @@ class GuardAccessibilityService : AccessibilityService() {
     // ---- Mobile data lock ----
 
     private fun connectionChanged() {
+        connectionReadAt = 0L
         // Called from system threads. Wait a moment so the new state has settled.
         scope.launch {
             delay(SETTLE_MS)
@@ -549,8 +570,19 @@ class GuardAccessibilityService : AccessibilityService() {
         if (!pinOverlay.showing && rootInActiveWindow?.packageName?.toString() == packageName) return false
         if (protectedPageOpen()) {
             pinPageMisses = 0
-            askForPin()
+            askForPin(AlertType.SETTINGS_BLOCKED)
             return true
+        }
+        val switches = if (dataSwitchesGuarded()) scanSwitches() else SwitchScan.NONE
+        if (switches.page) {
+            pinPageMisses = 0
+            askForPin(AlertType.DATA_SWITCH_BLOCKED)
+            return true
+        }
+        // The pad was asked for from a shielded button, which is still there underneath.
+        if (pinOverlay.showing && switches.shields.isNotEmpty()) {
+            pinPageMisses = 0
+            return false
         }
         // A screen can read as empty for a moment while it changes, so one look is not enough.
         if (pinOverlay.showing && ++pinPageMisses >= PIN_PAGE_MISSES) pinOverlay.hide()
@@ -592,9 +624,9 @@ class GuardAccessibilityService : AccessibilityService() {
      * Asks for the parent PIN right on top of the protected screen. With the right PIN the
      * pad goes away and the screen underneath is there to use, exactly where it was opened.
      */
-    private fun askForPin() {
+    private fun askForPin(alert: AlertType) {
         if (pinOverlay.showing) return
-        Alerts.log(this, AlertType.SETTINGS_BLOCKED, minGapMs = SETTINGS_ALERT_GAP_MS)
+        Alerts.log(this, alert, minGapMs = SETTINGS_ALERT_GAP_MS)
         pinPageMisses = 0
         if (pinOverlay.show()) return
         // Android refused the window: fall back to the PIN screen of the app.
@@ -604,6 +636,121 @@ class GuardAccessibilityService : AccessibilityService() {
         // Leave the screen first, so nothing on it can be tapped while the PIN screen opens.
         performGlobalAction(GLOBAL_ACTION_BACK)
         startActivity(PinActivity.intent(this))
+    }
+
+    // ---- Mobile data and flight mode switches ----
+
+    private data class SwitchScan(val shields: List<Rect>, val page: Boolean) {
+        companion object {
+            val NONE = SwitchScan(emptyList(), false)
+        }
+    }
+
+    /** Apps whose screens can hold the mobile data or flight mode switches. */
+    private fun watchesSwitches(pkg: String): Boolean =
+        pkg in SYSTEM_UI_PACKAGES || DataSwitchGuard.isNetworkSettingsPackage(pkg)
+
+    /**
+     * Whether those switches are guarded right now: a parent PIN exists and has not just
+     * been typed, the parent wants mobile data kept on, and it is on. Once it is off the
+     * switches are free, so the child can turn it back on.
+     */
+    private fun dataSwitchesGuarded(): Boolean {
+        if (familyId == null || !rulesLoaded || !GuardState.armed || GuardState.isUnlocked() || !screenOn()) return false
+        val now = SystemClock.elapsedRealtime()
+        val state = connection.takeIf { now - connectionReadAt < CONNECTION_MAX_AGE_MS }
+            ?: Connectivity.read(this).also {
+                connection = it
+                connectionReadAt = now
+            }
+        return DataSwitchGuard.shouldGuard(rules.requireMobileData, state)
+    }
+
+    /** Looks again soon; the quick settings send many changes while they are pulled down. */
+    private fun requestSwitchScan() {
+        if (shieldScanJob?.isActive == true) return
+        shieldScanJob = scope.launch {
+            delay(SHIELD_SCAN_DELAY_MS)
+            runCatching { updateShields() }
+        }
+    }
+
+    private fun updateShields() {
+        val scan = if (dataSwitchesGuarded()) scanSwitches() else SwitchScan.NONE
+        shields.update(scan.shields)
+        if (scan.page) askForPin(AlertType.DATA_SWITCH_BLOCKED)
+        if (shields.showing && shieldPollJob?.isActive != true) {
+            // Android does not always say when the shade closes: keep looking while shields are up.
+            shieldPollJob = scope.launch {
+                while (isActive && shields.showing) {
+                    delay(SHIELD_POLL_MS)
+                    runCatching { updateShields() }
+                }
+            }
+        }
+    }
+
+    /** Finds the switches on screen, and whether a whole page of mobile network settings is open. */
+    private fun scanSwitches(): SwitchScan {
+        val screen = Rect()
+        val found = ArrayList<Rect>()
+        var page = false
+        val windowList = runCatching { windows }.getOrDefault(emptyList())
+        for (window in windowList) {
+            val root = window.root ?: continue
+            val pkg = root.packageName?.toString() ?: continue
+            if (pkg == packageName || !watchesSwitches(pkg)) continue
+            val inSystemUi = pkg in SYSTEM_UI_PACKAGES
+            window.getBoundsInScreen(screen)
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            var seen = 0
+            while (queue.isNotEmpty() && seen < MAX_NODES) {
+                val node = queue.removeFirst()
+                seen++
+                if (node.isVisibleToUser) {
+                    val texts = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    if (!inSystemUi && texts.any(DataSwitchGuard::isPageMarker)) page = true
+                    val hit = texts.any { if (inSystemUi) DataSwitchGuard.isTile(it) else DataSwitchGuard.isRow(it) }
+                    if (hit) shieldFor(node, screen, fullWidth = !inSystemUi)?.let(found::add)
+                }
+                for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+            }
+        }
+        return SwitchScan(found.distinct(), page)
+    }
+
+    /**
+     * The area to cover for a label: the button it belongs to. A Settings row is covered
+     * across the whole window, since its switch can sit apart from the label.
+     */
+    private fun shieldFor(node: AccessibilityNodeInfo, window: Rect, fullWidth: Boolean): Rect? {
+        val own = Rect().also(node::getBoundsInScreen)
+        val maxHeight = resources.displayMetrics.heightPixels * MAX_SHIELD_SHARE
+        var target: AccessibilityNodeInfo? = node
+        var steps = 0
+        while (target != null && !target.isClickable && !target.isCheckable && steps < MAX_ANCESTORS) {
+            target = target.parent
+            steps++
+        }
+        val rect = Rect()
+        if (target != null && (target.isClickable || target.isCheckable)) target.getBoundsInScreen(rect) else rect.set(own)
+        if (rect.height() > maxHeight) rect.set(own)
+        if (fullWidth) {
+            rect.left = window.left
+            rect.right = window.right
+        }
+        if (!rect.intersect(window) || rect.width() <= 0 || rect.height() <= 0) return null
+        return rect
+    }
+
+    /** A shielded button was tapped: only the parent PIN lets it through. */
+    private fun shieldTapped() {
+        if (!dataSwitchesGuarded()) {
+            shields.clear()
+            return
+        }
+        askForPin(AlertType.DATA_SWITCH_BLOCKED)
     }
 
     /** Cancel on the PIN pad: the protected screen must not stay open underneath. */
@@ -653,6 +800,13 @@ class GuardAccessibilityService : AccessibilityService() {
         const val PIN_PROMPT_GAP_MS = 1_500L
         const val PIN_PAGE_MISSES = 2
         const val SETTINGS_ALERT_GAP_MS = 10 * 60_000L
+
+        const val SHIELD_SCAN_DELAY_MS = 60L
+        const val SHIELD_POLL_MS = 300L
+        const val CONNECTION_MAX_AGE_MS = 1_000L
+        const val MAX_ANCESTORS = 5
+        /** A "button" taller than this share of the screen is a whole list, not one row or tile. */
+        const val MAX_SHIELD_SHARE = 0.3f
 
         val PERMISSION_PACKAGES = setOf(
             "com.google.android.permissioncontroller",

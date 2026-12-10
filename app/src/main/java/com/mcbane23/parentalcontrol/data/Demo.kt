@@ -164,6 +164,7 @@ object Demo {
             alerts = listOf(
                 Alert(AlertType.CONTENT_IMAGE, nowMillis - 35 * MINUTE, app = "Telegram", score = 91),
                 Alert(AlertType.DATA_OFF, nowMillis - 47 * MINUTE),
+                Alert(AlertType.DATA_SWITCH_BLOCKED, nowMillis - 2 * HOUR),
                 Alert(AlertType.PIN_WRONG, nowMillis - 5 * HOUR),
                 Alert(AlertType.SETTINGS_BLOCKED, nowMillis - 5 * HOUR - 2 * MINUTE),
             ),

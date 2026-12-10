@@ -64,6 +64,10 @@ const TEXTS = {
       return `Time ran out ${what}${group}. Tap to give extra time for today.`;
     },
   },
+  DATA_SWITCH_BLOCKED: {
+    title: (name) => `${name}: tried to switch off mobile data`,
+    body: 'Someone tried to switch off mobile data or turn on flight mode and was asked for the parent PIN.',
+  },
   CONTENT_IMAGE: {
     title: (name, _zone, e) => `${name}: possible adult image in ${appOf(e)}`,
     body: (_zone, e) => {

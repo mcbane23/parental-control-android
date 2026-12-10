@@ -52,7 +52,8 @@ fun ProtectionCard(
                     Text("Keep mobile data on", style = MaterialTheme.typography.bodyLarge)
                     Text(
                         "Locks apps while mobile data is switched off or flight mode is on. " +
-                            "Never on Wi-Fi. Phone calls still work.",
+                            "Never on Wi-Fi. Phone calls still work. With a parent PIN set, the " +
+                            "mobile data and flight mode switches also ask for the PIN.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -181,4 +182,5 @@ fun describeAlert(alert: Alert): String = when (alert.type) {
     AlertType.CONTENT_IMAGE -> AlertMessages.imageText(alert.app ?: "an app", alert.score)
     AlertType.TIME_REQUEST -> "Asked for more time. " + AlertMessages.timeRequestText(alert.app, alert.word)
         .removeSuffix(" Tap to give extra time for today.")
+    AlertType.DATA_SWITCH_BLOCKED -> "Tried to switch off mobile data or turn on flight mode. The PIN was asked for."
 }

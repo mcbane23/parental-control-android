@@ -5,6 +5,7 @@ import com.mcbane23.parentalcontrol.data.AlertLog
 import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.ConnectionState
 import com.mcbane23.parentalcontrol.data.DataLock
+import com.mcbane23.parentalcontrol.data.DataSwitchGuard
 import com.mcbane23.parentalcontrol.data.ParentPin
 import com.mcbane23.parentalcontrol.data.SettingsGuard
 import org.junit.Assert.assertEquals
@@ -124,5 +125,46 @@ class ProtectionTest {
         assertFalse(SettingsGuard.isProtectedPage(main, "Parental Control", others))
         val otherApp = listOf("App info", "Chrome", "Uninstall", "Force stop")
         assertFalse(SettingsGuard.isProtectedPage(otherApp, "Parental Control", others))
+    }
+
+    @Test
+    fun dataSwitchesGuardedOnlyWhileDataIsOn() {
+        assertTrue(DataSwitchGuard.shouldGuard(true, phone))
+        assertTrue(DataSwitchGuard.shouldGuard(true, phone.copy(wifi = true)))
+        assertFalse(DataSwitchGuard.shouldGuard(false, phone))
+        // Already off: the child must be able to switch it back on.
+        assertFalse(DataSwitchGuard.shouldGuard(true, phone.copy(mobileDataOn = false)))
+        assertFalse(DataSwitchGuard.shouldGuard(true, phone.copy(airplaneMode = true)))
+        assertFalse(DataSwitchGuard.shouldGuard(true, phone.copy(simPresent = false)))
+        assertFalse(DataSwitchGuard.shouldGuard(true, phone.copy(telephony = false)))
+    }
+
+    @Test
+    fun dataSwitchLabels() {
+        assertTrue(DataSwitchGuard.isTile("Mobile data"))
+        assertTrue(DataSwitchGuard.isTile("Mobile data, On"))
+        assertTrue(DataSwitchGuard.isTile("Flight mode\nOff"))
+        assertTrue(DataSwitchGuard.isTile("Мобилни подаци"))
+        assertTrue(DataSwitchGuard.isTile("Režim rada u avionu"))
+        assertFalse(DataSwitchGuard.isTile("Wi-Fi"))
+        assertFalse(DataSwitchGuard.isTile("Mobile hotspot"))
+        assertFalse(DataSwitchGuard.isTile("Mobile data limit reached. Data use was paused for the rest of the cycle."))
+        assertFalse(DataSwitchGuard.isTile("Mobile networks"))
+        assertTrue(DataSwitchGuard.isRow("Mobile networks"))
+        assertTrue(DataSwitchGuard.isRow("SIM manager"))
+        assertFalse(DataSwitchGuard.isRow("Wi-Fi"))
+        assertFalse(DataSwitchGuard.isRow("Connections"))
+        assertFalse(DataSwitchGuard.isRow("Wi-Fi • Bluetooth • Flight mode"))
+        assertTrue(DataSwitchGuard.isPageMarker("Data roaming"))
+        assertTrue(DataSwitchGuard.isPageMarker("Access Point Names"))
+        assertFalse(DataSwitchGuard.isPageMarker("Mobile data"))
+    }
+
+    @Test
+    fun networkSettingsPackages() {
+        assertTrue(DataSwitchGuard.isNetworkSettingsPackage("com.android.settings"))
+        assertTrue(DataSwitchGuard.isNetworkSettingsPackage("com.samsung.android.app.telephonyui"))
+        assertFalse(DataSwitchGuard.isNetworkSettingsPackage("com.whatsapp"))
+        assertFalse(DataSwitchGuard.isNetworkSettingsPackage("com.android.systemui"))
     }
 }
