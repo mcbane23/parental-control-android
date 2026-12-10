@@ -15,6 +15,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.LocationSettingsRequest
 import com.google.android.gms.location.Priority
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +23,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -163,13 +168,22 @@ fun ChildHomeScreen(
                     )
                     UsageBar(done / 4f)
                     Text("$done of 4 steps done", style = MaterialTheme.typography.labelMedium)
+                    // Every step by its name, done or not, so the list does not shrink to
+                    // "2.", "4." as steps are finished, and a step can be found by the name
+                    // the parent's phone uses for it.
+                    SetupStep("Usage access", status.usageAccess)
+                    SetupStep("Accessibility", status.accessibility)
+                    SetupStep("Location", status.locationAccess)
+                    SetupStep("Uninstall protection", status.deviceAdmin)
+                    SetupStep("Notifications (optional)", status.notificationAccess)
+                    SetupStep("Microphone (optional)", status.microphoneAccess)
                 }
             }
         }
         if (status != null && !status.usageAccess) {
             SetupCard(
                 icon = Icons.Filled.DateRange,
-                title = "1. Usage access",
+                title = "Usage access",
                 body = "Lets the app count how long each app is used. Find Parental Control in the list and switch it on.",
                 button = "Open usage access",
                 onClick = { context.open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
@@ -178,7 +192,7 @@ fun ChildHomeScreen(
         if (status != null && !status.accessibility) {
             SetupCard(
                 icon = Icons.Filled.Settings,
-                title = "2. Accessibility",
+                title = "Accessibility",
                 body = "Lets the app see which app is open, so it can block it. Under Installed apps, " +
                     "choose Parental Control and switch it on.\n\n" +
                     "If Android says the setting is restricted: open App info below, tap the three dots " +
@@ -194,7 +208,7 @@ fun ChildHomeScreen(
             if (!LocationPermissions.hasForeground(context)) {
                 SetupCard(
                     icon = Icons.Filled.LocationOn,
-                    title = "3. Location",
+                    title = "Location",
                     body = "Lets parents see where this phone is. Choose \"While using the app\" and " +
                         "\"Precise\", and allow notifications so the sharing notice can be shown.",
                     button = "Allow location",
@@ -214,7 +228,7 @@ fun ChildHomeScreen(
             } else {
                 SetupCard(
                     icon = Icons.Filled.LocationOn,
-                    title = "3. Location, all the time",
+                    title = "Location, all the time",
                     body = "Choose \"Allow all the time\", so location keeps working when the app is closed " +
                         "and after the phone restarts. If nothing opens, use App info, then Permissions, then Location.",
                     button = "Allow all the time",
@@ -246,7 +260,7 @@ fun ChildHomeScreen(
         if (status != null && !status.deviceAdmin) {
             SetupCard(
                 icon = Icons.Filled.Lock,
-                title = "4. Uninstall protection",
+                title = "Uninstall protection",
                 body = "Stops the app from being uninstalled from this phone. Tap Activate on the next screen. " +
                     "If the parent PIN is asked for first, enter it and carry on.\n\n" +
                     "If nothing opens: tap Device admin apps, choose Parental Control and switch it on. " +
@@ -264,7 +278,7 @@ fun ChildHomeScreen(
         if (status != null && !status.notificationAccess) {
             SetupCard(
                 icon = Icons.Filled.Notifications,
-                title = "5. Notifications (optional)",
+                title = "Notifications (optional)",
                 body = "Lets parents read the notifications that arrive on this phone: the app, the title " +
                     "and the text. Choose Parental Control in the list and allow it. " +
                     "If the parent PIN is asked for first, enter it and carry on.\n\n" +
@@ -285,7 +299,7 @@ fun ChildHomeScreen(
         if (status != null && !status.microphoneAccess) {
             SetupCard(
                 icon = Icons.Filled.Phone,
-                title = "6. Microphone (optional)",
+                title = "Microphone (optional)",
                 body = "Lets a parent listen live through this phone's microphone. Choose \"While using the app\". " +
                     "Android shows its microphone sign at the top of the screen whenever a parent listens. " +
                     "The rules, location and protection work without this step.",
@@ -423,8 +437,15 @@ fun ChildHomeScreen(
             }
         }
 
-        AppVersion(Modifier.padding(start = 4.dp))
-        if (GuardState.lastCheck.isNotEmpty()) {
+        // The guard's last decision helps a parent find out why an app was or was not locked,
+        // but it is technical, so it stays hidden until the version line is tapped.
+        var showCheck by rememberSaveable { mutableStateOf(false) }
+        AppVersion(
+            Modifier
+                .clickable(onClickLabel = "Show the last check") { showCheck = !showCheck }
+                .padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
+        )
+        if (showCheck && GuardState.lastCheck.isNotEmpty()) {
             Text(
                 "Last check: ${GuardState.lastCheck}",
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -434,6 +455,20 @@ fun ChildHomeScreen(
         }
     }
     }
+    }
+}
+
+/** One step of the setup with a tick when it is done. */
+@Composable
+private fun SetupStep(name: String, done: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(
+            if (done) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
+            contentDescription = if (done) "Done" else "Still to do",
+            tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(name, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

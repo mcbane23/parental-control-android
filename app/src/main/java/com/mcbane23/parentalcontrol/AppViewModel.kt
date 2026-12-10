@@ -74,6 +74,8 @@ sealed interface Screen {
         val tab: ChildTab = ChildTab.OVERVIEW,
         /** Counts the notifications that led here, so each one starts with a fresh screen. */
         val visit: Int = 0,
+        /** Opens the extra time for today at once, as asked from the home screen or by the child. */
+        val askExtra: Boolean = false,
     ) : Screen
     /**
      * A parent looking at, or drawing, the zones of one child phone on a map.
@@ -356,14 +358,20 @@ class AppViewModel(
         _state.update { it.copy(screen = detail.copy(tab = tab)) }
     }
 
-    fun openChild(child: Member) {
+    fun openChild(child: Member, askExtra: Boolean = false) {
         val home = _state.value.screen as? Screen.ParentHome ?: return
-        _state.update { it.copy(screen = Screen.ChildDetail(home.family, home.myUid, child)) }
+        _state.update { it.copy(screen = Screen.ChildDetail(home.family, home.myUid, child, askExtra = askExtra)) }
         if (_state.value.demo) {
             demoChildren.firstOrNull { it.member.uid == child.uid }?.let(::showDemoChild)
             return
         }
         watchChild(home.family.id, child.uid, withReports = true)
+    }
+
+    /** The extra time asked for on opening a child has been shown; it is not shown again. */
+    fun extraAsked() {
+        val detail = _state.value.screen as? Screen.ChildDetail ?: return
+        if (detail.askExtra) _state.update { it.copy(screen = detail.copy(askExtra = false)) }
     }
 
     /**

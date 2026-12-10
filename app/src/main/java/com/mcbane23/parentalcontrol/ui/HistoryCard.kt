@@ -106,7 +106,7 @@ fun HistoryCard(history: List<DayUsage>, today: String) {
             DayDetails(shown, today)
             if (history.isEmpty()) {
                 Text(
-                    "Days are recorded once the child's phone has version 0.13 or newer of this app.",
+                    "No days recorded yet. Each day is added as the child's phone reports it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

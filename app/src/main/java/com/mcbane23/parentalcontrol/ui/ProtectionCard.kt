@@ -42,6 +42,7 @@ fun ProtectionCard(
     onSetParentPin: (String?) -> Unit,
 ) {
     var editingPin by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
 
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -83,11 +84,25 @@ fun ProtectionCard(
                         Text(if (rules.pinSet) "Change PIN" else "Set PIN")
                     }
                     if (rules.pinSet) {
-                        TextButton(onClick = { onSetParentPin(null) }, enabled = !busy) { Text("Remove PIN") }
+                        TextButton(onClick = { confirmRemove = true }, enabled = !busy) { Text("Remove PIN") }
                     }
                 }
             }
         }
+    }
+
+    if (confirmRemove) {
+        ConfirmDialog(
+            title = "Remove the parent PIN?",
+            text = "Without a PIN, anyone holding the child's phone can uninstall Parental Control " +
+                "or switch it off in the settings.",
+            confirm = "Remove PIN",
+            onConfirm = {
+                confirmRemove = false
+                onSetParentPin(null)
+            },
+            onDismiss = { confirmRemove = false },
+        )
     }
 
     if (editingPin) {

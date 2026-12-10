@@ -34,8 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Dims whatever the PIN pad is drawn over, in the navy of the app's header. */
-private val Scrim = Color(0xE60E1638)
+/** Dims whatever the PIN pad is drawn over: the app's dark ground, nearly opaque. */
+private val Scrim = Color(0xE60F1419)
 
 private val KeyWidth = 72.dp
 

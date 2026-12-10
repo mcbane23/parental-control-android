@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +83,8 @@ fun ParentHomeScreen(
     onDemo: () -> Unit,
     onAddChild: () -> Unit,
     onOpenChild: (Member) -> Unit,
+    /** Opens the child with the extra time for today ready to give. */
+    onExtraTime: (Member) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val me = members.firstOrNull { it.uid == myUid }
@@ -126,7 +129,12 @@ fun ParentHomeScreen(
                 }
             }
             items(children, key = { it.uid }) { child ->
-                ChildCard(child, summaries[child.uid], onClick = { onOpenChild(child) })
+                ChildCard(
+                    child,
+                    summaries[child.uid],
+                    onClick = { onOpenChild(child) },
+                    onExtraTime = if (canManage) ({ onExtraTime(child) }) else null,
+                )
             }
             if (canManage) {
                 item {
@@ -164,7 +172,7 @@ fun ParentHomeScreen(
                             ) {
                                 IconBubble(Icons.Filled.Notifications, tone = Tone.Neutral, size = 36.dp)
                                 Text(
-                                    "Nothing to report. Zone arrivals, protection changes and PIN use show up here.",
+                                    "Nothing to report. Zone arrivals, protection changes, PIN use and flagged content show up here.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -187,7 +195,7 @@ fun ParentHomeScreen(
 
 /** One child on the home screen: what its phone did today, where it is, and whether to look. */
 @Composable
-private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit) {
+private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit, onExtraTime: (() -> Unit)?) {
     val now = System.currentTimeMillis()
     val status = summary?.status
     val failed = status?.let(DeviceHealth::failed).orEmpty()
@@ -237,13 +245,29 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
                 }
                 DefaultLimitLine(summary)
             }
-            Text(
-                line,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                // Only where there is a limit to add to.
+                val rules = summary?.rules
+                val hasLimit = rules != null && (
+                    rules.dailyLimitMinutes != null || rules.groups.isNotEmpty() ||
+                        rules.apps.values.any { it.limitMinutes != null && !it.blocked }
+                    )
+                if (onExtraTime != null && hasLimit) {
+                    FilledTonalButton(onClick = onExtraTime, shape = PillShape) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Time")
+                    }
+                }
+            }
         }
     }
 }
