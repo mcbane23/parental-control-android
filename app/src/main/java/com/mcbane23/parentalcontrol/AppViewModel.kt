@@ -664,6 +664,14 @@ class AppViewModel(
     }
 
     /** Gives the child phone on screen another name, everywhere it is shown. */
+    /** The blurred picture that came with a content image alert of the child on screen, if still kept. */
+    suspend fun flaggedPicture(alert: Alert): ByteArray? {
+        val id = alert.image ?: return null
+        if (_state.value.demo) return null
+        val (family, child) = childOnScreen() ?: return null
+        return requireDevices().flaggedPicture(family.id, child.uid, id, alert.timeMillis)
+    }
+
     fun renameChild(name: String) = launchAction {
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
         val clean = Members.cleanName(name)

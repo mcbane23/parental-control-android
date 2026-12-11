@@ -310,6 +310,7 @@ fun AlertRow(alert: Alert, modifier: Modifier = Modifier, childName: String? = n
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        FlaggedPictureButton(alert)
     }
 }
 

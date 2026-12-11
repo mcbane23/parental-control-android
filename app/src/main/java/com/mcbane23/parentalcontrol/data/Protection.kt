@@ -88,6 +88,7 @@ enum class AlertType {
  *   [AlertType.TIME_REQUEST]: the group whose shared time ran out, if any
  * @param excerpt for [AlertType.CONTENT_WORD]: the text around the word
  * @param score for [AlertType.CONTENT_IMAGE]: how sure the model was, in percent
+ * @param image for [AlertType.CONTENT_IMAGE]: the reports document holding the picture, see [FlaggedPictures]
  */
 data class Alert(
     val type: AlertType,
@@ -97,6 +98,7 @@ data class Alert(
     val word: String? = null,
     val excerpt: String? = null,
     val score: Int? = null,
+    val image: String? = null,
 )
 
 /** The child phone keeps its latest alerts in one short list. */
@@ -107,7 +109,7 @@ object AlertLog {
 
     fun encode(list: List<Alert>): String = list.joinToString(";") {
         val zone = it.zone?.let(Zones::cleanName).orEmpty()
-        val extra = listOf(clean(it.app), clean(it.word), clean(it.excerpt), it.score?.toString().orEmpty())
+        val extra = listOf(clean(it.app), clean(it.word), clean(it.excerpt), it.score?.toString().orEmpty(), clean(it.image))
         if (extra.all { part -> part.isEmpty() }) {
             if (zone.isEmpty()) "${it.type.name}|${it.timeMillis}" else "${it.type.name}|${it.timeMillis}|$zone"
         } else {
@@ -121,7 +123,7 @@ object AlertLog {
         val time = parts.getOrNull(1)?.toLongOrNull()
         fun part(i: Int) = parts.getOrNull(i)?.takeIf { it.isNotEmpty() }
         if (type != null && time != null) {
-            Alert(type, time, zone = part(2), app = part(3), word = part(4), excerpt = part(5), score = part(6)?.toIntOrNull())
+            Alert(type, time, zone = part(2), app = part(3), word = part(4), excerpt = part(5), score = part(6)?.toIntOrNull(), image = part(7))
         } else {
             null
         }
@@ -240,4 +242,19 @@ object DataSwitchGuard {
             pkg.contains("telephonyui") || pkg.contains("simcard") || pkg.endsWith(".settings")
 
     private val SEPARATORS = setOf(' ', ',', '.', ';', ':')
+}
+
+/**
+ * The pictures sent with [AlertType.CONTENT_IMAGE]. They take turns in a few reports
+ * documents, so only the latest ones are kept and the family's data stays small. An alert
+ * names its document and its time; once a newer picture took the place, the old one is gone.
+ */
+object FlaggedPictures {
+    const val SLOTS = 5
+
+    /** Clear pictures are this wide, blurred ones are made from far fewer pixels. */
+    const val WIDTH = 540
+    const val QUALITY = 70
+
+    fun slotId(index: Int): String = "flagged-${Math.floorMod(index, SLOTS)}"
 }

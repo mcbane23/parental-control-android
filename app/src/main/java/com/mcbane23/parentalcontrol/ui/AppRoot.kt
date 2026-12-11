@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -187,7 +188,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                     }
                     // Another child starts with a fresh screen: no search or filter carried over.
                     // So does the same child when a tapped notification leads here.
-                    is Screen.ChildDetail -> key(screen.child.uid, screen.visit) { ChildDetailScreen(
+                    is Screen.ChildDetail -> key(screen.child.uid, screen.visit) { CompositionLocalProvider(LocalPictureLoader provides viewModel::flaggedPicture) { ChildDetailScreen(
                         child = screen.child,
                         children = state.members.filter { it.role == Role.CHILD },
                         onSwitchChild = viewModel::switchChild,
@@ -234,7 +235,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                         askExtra = screen.askExtra,
                         onExtraAsked = viewModel::extraAsked,
                         onBack = viewModel::closeChild,
-                    ) }
+                    ) } }
                     is Screen.ChildZones -> ZonesScreen(
                         child = screen.child,
                         canManage = screen.family.ownerUid == screen.myUid ||

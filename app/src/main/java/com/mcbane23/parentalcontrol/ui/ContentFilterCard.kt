@@ -55,7 +55,7 @@ fun ContentFilterCard(
             Text(
                 "Tells you when something worrying shows up on $childName's phone. It does not block " +
                     "anything. Everything is checked on that phone itself: only the alert is sent, " +
-                    "never a picture.",
+                    "with a blurred picture for the picture check.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -75,8 +75,8 @@ fun ContentFilterCard(
             FilterSwitch(
                 title = "Pictures",
                 body = "Looks at the screen every few seconds for pictures that seem to be adult " +
-                    "content. Needs Android 11 or newer on the child's phone. It can be wrong " +
-                    "now and then, in both directions.",
+                    "content. You get a blurred picture of the screen with the alert. Needs Android " +
+                    "11 or newer on the child's phone. It can be wrong now and then, in both directions.",
                 checked = settings.images,
                 enabled = canManage && !busy,
                 onChange = { onChange(settings.copy(images = it)) },

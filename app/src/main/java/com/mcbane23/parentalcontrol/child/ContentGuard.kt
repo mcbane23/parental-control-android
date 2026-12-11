@@ -6,6 +6,10 @@ import com.mcbane23.parentalcontrol.data.AlertType
 import com.mcbane23.parentalcontrol.data.ContentFilter
 import com.mcbane23.parentalcontrol.data.ContentSettings
 import com.mcbane23.parentalcontrol.data.ContentThrottle
+import com.mcbane23.parentalcontrol.data.DeviceRepository
+import com.mcbane23.parentalcontrol.data.FlaggedPictures
+import com.google.firebase.FirebaseApp
+import com.google.firebase.firestore.FirebaseFirestore
 import com.mcbane23.parentalcontrol.data.WordMatcher
 
 /**
@@ -20,6 +24,7 @@ object ContentGuard {
     private const val KEY_WORDS = "words"
     private const val KEY_IMAGES = "images"
     private const val KEY_LIST = "list"
+    private const val KEY_SLOT = "pictureSlot"
 
     @Volatile private var loaded: ContentSettings? = null
     @Volatile private var matcher: WordMatcher? = null
@@ -76,12 +81,31 @@ object ContentGuard {
         return true
     }
 
-    /** The picture check flagged the screen of [pkg]. */
-    fun reportImage(context: Context, pkg: String, appLabel: String, score: Float) {
-        if (!imageThrottle.allow(pkg, System.currentTimeMillis())) return
+    /** Whether the screen of [pkg] may be reported now. Remembered: ask once per report. */
+    fun mayReportImage(pkg: String): Boolean = imageThrottle.allow(pkg, System.currentTimeMillis())
+
+    /**
+     * The picture check flagged the screen of [pkg]. [jpeg] is a blurred picture of it, sent
+     * to the family next to the alert; without one only the alert goes.
+     */
+    fun reportImage(context: Context, appLabel: String, score: Float, jpeg: ByteArray?) {
+        val now = System.currentTimeMillis()
+        var image: String? = null
+        if (jpeg != null) {
+            runCatching {
+                val (family, child) = Alerts.paired(context) ?: return@runCatching
+                if (FirebaseApp.getApps(context).isEmpty()) return@runCatching
+                val prefs = prefs(context)
+                val slot = prefs.getInt(KEY_SLOT, 0)
+                val id = FlaggedPictures.slotId(slot)
+                DeviceRepository(FirebaseFirestore.getInstance()).reportFlaggedPicture(family, child, id, now, appLabel, jpeg)
+                prefs.edit().putInt(KEY_SLOT, (slot + 1) % FlaggedPictures.SLOTS).apply()
+                image = id
+            }
+        }
         Alerts.log(
             context,
-            Alert(AlertType.CONTENT_IMAGE, 0L, app = appLabel, score = (score * 100).toInt().coerceIn(0, 100)),
+            Alert(AlertType.CONTENT_IMAGE, now, app = appLabel, score = (score * 100).toInt().coerceIn(0, 100), image = image),
         )
     }
 

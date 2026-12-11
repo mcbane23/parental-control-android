@@ -1,6 +1,7 @@
 package com.mcbane23.parentalcontrol.data
 
 import com.google.android.gms.tasks.Task
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -19,7 +20,9 @@ import kotlinx.coroutines.tasks.await
  *  - (the document itself)  -> lastSeen, day, usedTodayMs, usageAccess, accessibility,
  *                              locationAccess, deviceAdmin, mobileData, locationOn,
  *                              notificationAccess, microphoneAccess
- *  - reports/alerts         -> events: [ { type, at, zone?, app?, word?, excerpt?, score? } ], the
+ *  - reports/flagged-N      -> at, app, jpeg (bytes): a picture sent with a content image alert,
+ *                              see [FlaggedPictures]
+ *  - reports/alerts         -> events: [ { type, at, zone?, app?, word?, excerpt?, score?, image? } ], the
  *                              latest alerts, oldest first
  *  - reports/usage          -> day, apps: { package: { label, ms } }
  *  - reports/history        -> days: { yyyy-MM-dd: { apps: { package: { label, ms } } } }, the
@@ -272,10 +275,28 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                         alert.word?.let { put("word", it) }
                         alert.excerpt?.let { put("excerpt", it) }
                         alert.score?.let { put("score", it) }
+                        alert.image?.let { put("image", it) }
                     }
                 },
             ),
         )
+    }
+
+    /** Called on the child phone with the picture of a flagged screen. Queued by Firestore when offline. */
+    fun reportFlaggedPicture(familyId: String, childUid: String, id: String, atMillis: Long, app: String, jpeg: ByteArray) {
+        device(familyId, childUid).collection("reports").document(id).set(
+            mapOf("at" to atMillis, "app" to app, "jpeg" to Blob.fromBytes(jpeg)),
+        )
+    }
+
+    /**
+     * The picture of a content image alert, or null once a newer picture has taken its place
+     * (or it never arrived).
+     */
+    suspend fun flaggedPicture(familyId: String, childUid: String, id: String, atMillis: Long): ByteArray? {
+        val doc = device(familyId, childUid).collection("reports").document(id).get().await()
+        if ((doc.get("at") as? Number)?.toLong() != atMillis) return null
+        return doc.getBlob("jpeg")?.toBytes()
     }
 
     /** The child phone's latest alerts, newest first. */
@@ -295,6 +316,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                         word = fields["word"] as? String,
                         excerpt = fields["excerpt"] as? String,
                         score = (fields["score"] as? Number)?.toInt(),
+                        image = fields["image"] as? String,
                     )
                 } else {
                     null

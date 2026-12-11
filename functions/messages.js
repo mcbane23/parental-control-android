@@ -72,7 +72,7 @@ const TEXTS = {
     title: (name, _zone, e) => `${name}: possible adult image in ${appOf(e)}`,
     body: (_zone, e) => {
       const sure = typeof e.score === 'number' ? ` (the check was ${e.score}% sure)` : '';
-      return `A picture that looks like adult content was on screen in ${appOf(e)}${sure}. The picture itself is not sent.`;
+      return `A picture that looks like adult content was on screen in ${appOf(e)}${sure}.`;
     },
   },
 };
