@@ -275,6 +275,7 @@ fun GroupAppsDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(checked = checked, onCheckedChange = null, enabled = !fixed, modifier = Modifier.padding(8.dp))
+                            AppIcon(app.packageName, app.label, size = 28.dp, modifier = Modifier.padding(end = 10.dp))
                             Column {
                                 Text(app.label, style = MaterialTheme.typography.bodyLarge)
                                 if (current != group) {

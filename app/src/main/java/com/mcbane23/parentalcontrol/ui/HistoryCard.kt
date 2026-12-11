@@ -164,6 +164,7 @@ private fun DayDetails(day: DayUsage, today: String) {
         }
         apps.forEach { app ->
             Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(app.packageName, app.label, size = 24.dp, modifier = Modifier.padding(end = 10.dp))
                 Text(
                     app.label,
                     style = MaterialTheme.typography.bodyMedium,

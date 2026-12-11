@@ -198,22 +198,33 @@ fun ParentHomeScreen(
     )
 }
 
-/** One child on the home screen: what its phone did today, where it is, and whether to look. */
+/**
+ * One child on the home screen: how much of the Default group's time is left, where the
+ * phone is, and a mark only when something needs a look.
+ */
 @Composable
 private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit, onExtraTime: (() -> Unit)?) {
     val now = System.currentTimeMillis()
     val status = summary?.status
     val failed = status?.let(DeviceHealth::failed).orEmpty()
     val silent = status != null && DeviceHealth.silent(status, now)
+    val where = summary?.zone?.let { "At ${it.name}" }
+        ?: if (summary?.location != null) "Not in a zone" else "No position yet"
     val line = when {
         status == null -> "Waiting for the phone to finish setup"
         failed.isNotEmpty() -> failed.first().short
         silent -> "Last report ${relativeTime(status.lastSeenMillis, now)}"
-        else -> summary?.zone?.let { "At ${it.name}" }
-            ?: if (summary?.location != null) "Not in a zone" else "No position yet"
+        status.lastSeenMillis > 0 -> "$where, ${relativeTime(status.lastSeenMillis, now)}"
+        else -> where
     }
+    val rules = summary?.rules
+    // Only where there is a limit to add to.
+    val hasLimit = rules != null && (
+        rules.dailyLimitMinutes != null || rules.groups.isNotEmpty() ||
+            rules.apps.values.any { it.limitMinutes != null && !it.blocked }
+        )
     AppCard(onClick = onClick) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Avatar(
                     child.name,
@@ -223,80 +234,74 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
                 )
                 Column(Modifier.weight(1f)) {
                     Text(child.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (status != null && status.lastSeenMillis > 0) {
-                        Text(
-                            "Seen ${relativeTime(status.lastSeenMillis, now)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (failed.isNotEmpty()) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+                // Nothing when all is well, so a mark always means: have a look.
                 when {
                     status == null -> StatusChip("Setup", Tone.Neutral)
                     failed.isNotEmpty() -> StatusChip("Check", Tone.Attention)
                     silent -> StatusChip("Offline", Tone.Neutral)
-                    else -> StatusChip("OK", Tone.Good)
-                }
-            }
-            if (status != null) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(formatDuration(status.usedTodayMs), style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "today",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-                DefaultLimitLine(summary)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                // Only where there is a limit to add to.
-                val rules = summary?.rules
-                val hasLimit = rules != null && (
-                    rules.dailyLimitMinutes != null || rules.groups.isNotEmpty() ||
-                        rules.apps.values.any { it.limitMinutes != null && !it.blocked }
-                    )
-                if (onExtraTime != null && hasLimit) {
-                    FilledTonalButton(onClick = onExtraTime, shape = PillShape) {
+                    onExtraTime != null && hasLimit -> FilledTonalButton(onClick = onExtraTime, shape = PillShape) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Time")
                     }
                 }
             }
+            if (status != null) TimeLeftLine(summary)
         }
     }
 }
 
 /**
- * How far the Default group is into its limit, as on the child's Today tab, so "2h 35m today"
- * above it can be read against something. Nothing when there is no Default limit.
+ * The Default group's time left, as on the child's own phone, with the time in all apps
+ * under it. Without a Default limit, the time in all apps is the big number.
  */
 @Composable
-private fun DefaultLimitLine(summary: ChildSummary?) {
-    val rules = summary?.rules ?: return
-    val limit = rules.dailyLimitMinutes ?: return
+private fun TimeLeftLine(summary: ChildSummary) {
+    val status = summary.status ?: return
+    val rules = summary.rules
+    val limit = rules?.dailyLimitMinutes
+    if (rules == null || limit == null) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(formatDuration(status.usedTodayMs), style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "today, no limit",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+        return
+    }
     val apps = summary.usage.apps
     val used = RuleEngine.groupUsage(rules, apps.associate { it.packageName to it.usedTodayMs }, apps.map { it.packageName })[null] ?: 0L
+    val left = (limit * 60_000L - used).coerceAtLeast(0L)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(DEFAULT_GROUP_NAME, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "${formatDuration(used)} of ${formatMinutes(limit)}",
-                style = MaterialTheme.typography.bodySmall,
+                if (left > 0) "${formatDuration(left)} left" else "Time is up",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                "of ${formatMinutes(limit)}",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
         UsageBar(used / (limit * 60_000f))
+        Text(
+            "${formatDuration(status.usedTodayMs)} in all apps today",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
