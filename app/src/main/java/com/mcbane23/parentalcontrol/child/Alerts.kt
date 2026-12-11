@@ -46,8 +46,9 @@ object Alerts {
     fun log(context: Context, type: AlertType, minGapMs: Long = 0L, zone: String? = null) =
         record(context, Alert(type, System.currentTimeMillis(), zone), minGapMs)
 
-    /** An alert with more to say, such as the content alerts. Its time is replaced by now. */
-    fun log(context: Context, alert: Alert) = record(context, alert.copy(timeMillis = System.currentTimeMillis()), 0L)
+    /** An alert with more to say, such as the content alerts. A time of 0 is replaced by now. */
+    fun log(context: Context, alert: Alert) =
+        record(context, if (alert.timeMillis > 0) alert else alert.copy(timeMillis = System.currentTimeMillis()), 0L)
 
     /**
      * The child asks for more time from the block screen. False, and nothing is sent, when

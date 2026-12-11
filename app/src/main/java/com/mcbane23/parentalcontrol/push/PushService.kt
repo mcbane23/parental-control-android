@@ -2,6 +2,7 @@ package com.mcbane23.parentalcontrol.push
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.graphics.Bitmap
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -80,6 +81,10 @@ object PushNotifications {
         childUid: String? = null,
         tab: ChildTab = ChildTab.NOTIFICATIONS,
         askExtra: Boolean = false,
+        /** Shown large under the text, such as the blurred picture of a content image alert. */
+        picture: Bitmap? = null,
+        /** Replaces a notification that is already there without a second sound. */
+        silent: Boolean = false,
     ) {
         ensureChannel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -106,7 +111,15 @@ object PushNotifications {
             .setColor(ContextCompat.getColor(context, R.color.notification))
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setStyle(
+                if (picture != null) {
+                    NotificationCompat.BigPictureStyle().bigPicture(picture).setSummaryText(body)
+                } else {
+                    NotificationCompat.BigTextStyle().bigText(body)
+                },
+            )
+            .apply { if (picture != null) setLargeIcon(picture) }
+            .setSilent(silent)
             .setPriority(if (channelId == CHANNEL_ID) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(open)

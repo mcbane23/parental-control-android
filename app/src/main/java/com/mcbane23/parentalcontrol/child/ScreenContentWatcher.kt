@@ -140,30 +140,44 @@ class ScreenContentWatcher(
         val pkg = appRoots().firstOrNull()?.first ?: return
         lastImageAt = now
         changedSinceImage = false
-        val score = withContext(Dispatchers.Default) { lookAtScreen() } ?: return
         // A moment ago at another app says nothing about this one.
         val previous = lastImageScore.takeIf { lastImagePkg == pkg }
+        val look = withContext(Dispatchers.Default) {
+            lookAtScreen { score -> ImageVerdict.flag(score, previous) && ContentGuard.mayReportImage(pkg) }
+        } ?: return
         lastImagePkg = pkg
-        lastImageScore = score
-        if (ImageVerdict.flag(score, previous)) ContentGuard.reportImage(service, pkg, labelOf(pkg), score)
+        lastImageScore = look.score
+        if (look.report) {
+            val label = labelOf(pkg)
+            withContext(Dispatchers.IO) { ContentGuard.reportImage(service, label, look.score, look.jpeg) }
+        }
     }
 
-    /** The highest score of the pieces of the screen, or null when no picture could be taken. */
+    /** One look at the screen: the highest score of its pieces, and the picture to send if it is reported. */
+    private class Look(val score: Float, val report: Boolean, val jpeg: ByteArray?)
+
+    /**
+     * Takes a picture of the screen and scores it. [shouldReport] decides from the score
+     * whether to report; only then is the blurred picture made, before the screen is let go.
+     * Null when no picture could be taken.
+     */
     @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun lookAtScreen(): Float? {
+    private suspend fun lookAtScreen(shouldReport: (Float) -> Boolean): Look? {
         val model = model ?: NsfwModel.load(service).also {
             model = it
             if (it == null) modelFailed = true
         } ?: return null
         val screen = screenshot() ?: return null
         return try {
-            tiles(screen).maxOfOrNull { tile ->
+            val score = tiles(screen).maxOfOrNull { tile ->
                 try {
                     ImageVerdict.score(model.classify(tile))
                 } finally {
                     tile.recycle()
                 }
-            }
+            } ?: return null
+            val report = shouldReport(score)
+            Look(score, report, if (report) FlaggedPicture.jpeg(screen, blur = true) else null)
         } finally {
             screen.recycle()
         }

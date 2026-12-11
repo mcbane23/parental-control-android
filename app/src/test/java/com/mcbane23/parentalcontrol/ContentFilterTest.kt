@@ -97,7 +97,7 @@ class ContentFilterTest {
     @Test
     fun contentAlertsKeepTheirDetailsOnThePhone() {
         val word = Alert(AlertType.CONTENT_WORD, 5, app = "Chrome", word = "porn*", excerpt = "free | porn; videos")
-        val image = Alert(AlertType.CONTENT_IMAGE, 6, app = "Telegram", score = 91)
+        val image = Alert(AlertType.CONTENT_IMAGE, 6, app = "Telegram", score = 91, image = "flagged-2")
         val back = AlertLog.decode(AlertLog.encode(listOf(word, image, Alert(AlertType.PIN_USED, 7))))
         assertEquals(word.copy(excerpt = "free porn videos"), back[0])
         assertEquals(image, back[1])
@@ -116,5 +116,12 @@ class ContentFilterTest {
         val image = AlertMessages.alert(Alert(AlertType.CONTENT_IMAGE, 0, app = "Telegram", score = 93), "Mia", 0)
         assertEquals("Mia: possible adult image in Telegram", image.title)
         assertTrue(image.body.contains("93% sure"))
+    }
+
+    @Test
+    fun picturesTakeTurnsInAFewSlots() {
+        assertEquals("flagged-0", com.mcbane23.parentalcontrol.data.FlaggedPictures.slotId(0))
+        assertEquals("flagged-4", com.mcbane23.parentalcontrol.data.FlaggedPictures.slotId(4))
+        assertEquals("flagged-0", com.mcbane23.parentalcontrol.data.FlaggedPictures.slotId(5))
     }
 }

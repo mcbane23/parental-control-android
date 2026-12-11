@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -120,7 +122,7 @@ class AlertWatchService : Service() {
                                 launch {
                                     devices.alerts(config.familyId, child.uid)
                                         .retryWhen { _, _ -> delay(RETRY_MS); true }
-                                        .collect { alerts -> showNew(config, child, alerts) }
+                                        .collect { alerts -> showNew(config, child, alerts, devices) }
                                 }
                             }
                         }
@@ -156,7 +158,7 @@ class AlertWatchService : Service() {
         }
     }
 
-    private fun showNew(config: WatchConfig, child: Member, alerts: List<Alert>) {
+    private fun showNew(config: WatchConfig, child: Member, alerts: List<Alert>, devices: DeviceRepository) {
         val prefs = prefs()
         val key = "shown_${child.uid}"
         val shownUntil = maxOf(prefs.getLong(key, 0L), config.sinceMillis)
@@ -186,8 +188,39 @@ class AlertWatchService : Service() {
                 tab = if (request) ChildTab.OVERVIEW else ChildTab.NOTIFICATIONS,
                 askExtra = request,
             )
+            if (alert.type == AlertType.CONTENT_IMAGE && alert.image != null) {
+                scope.launch { addPicture(config, child, alert, devices, text.title, text.body, tag) }
+            }
         }
         prefs.edit().putLong(key, fresh.last().timeMillis).apply()
+    }
+
+    /**
+     * Puts the blurred picture of a content image alert into its notification, once it has
+     * arrived. It is written just before the alert, so it is normally there already.
+     */
+    private suspend fun addPicture(
+        config: WatchConfig,
+        child: Member,
+        alert: Alert,
+        devices: DeviceRepository,
+        title: String,
+        body: String,
+        tag: String,
+    ) {
+        val id = alert.image ?: return
+        repeat(PICTURE_TRIES) { attempt ->
+            val bytes = runCatching { devices.flaggedPicture(config.familyId, child.uid, id, alert.timeMillis) }.getOrNull()
+            val bitmap = bytes?.let { withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+            if (bitmap != null) {
+                PushNotifications.show(
+                    this, title, body, tag = tag, childUid = child.uid, tab = ChildTab.NOTIFICATIONS,
+                    picture = bitmap, silent = true,
+                )
+                return
+            }
+            if (attempt < PICTURE_TRIES - 1) delay(PICTURE_RETRY_MS)
+        }
     }
 
     /** Passes on what the child phone received, one notification per app so the shade stays short. */
@@ -268,6 +301,8 @@ class AlertWatchService : Service() {
         private const val FIRST_CHECK_MS = 60_000L
         private const val CHECK_MS = 10 * 60_000L
         private const val SERVER_WAIT_MS = 20_000L
+        private const val PICTURE_TRIES = 3
+        private const val PICTURE_RETRY_MS = 5_000L
 
         /**
          * Starts, restarts or stops the service so that it matches what the parent chose.

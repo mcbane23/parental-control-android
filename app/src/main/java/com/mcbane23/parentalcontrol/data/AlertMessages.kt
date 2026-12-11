@@ -76,7 +76,7 @@ object AlertMessages {
 
     fun imageText(app: String, score: Int?): String {
         val sure = score?.let { " (the check was $it% sure)" }.orEmpty()
-        return "A picture that looks like adult content was on screen in $app$sure. The picture itself is not sent."
+        return "A picture that looks like adult content was on screen in $app$sure."
     }
 
     fun unreachable(childName: String, silentMs: Long): AlertText = AlertText(
