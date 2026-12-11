@@ -149,7 +149,7 @@ fun NotificationRow(item: ChildNotification, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Avatar(item.appLabel, size = 36.dp)
+            AppIcon(item.packageName, item.appLabel, size = 36.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     "${item.appLabel} · ${relativeTime(item.timeMillis, System.currentTimeMillis())}",

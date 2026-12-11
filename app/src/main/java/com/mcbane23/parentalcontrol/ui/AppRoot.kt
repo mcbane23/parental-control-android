@@ -38,6 +38,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -56,6 +57,7 @@ private const val EXIT_BACK_WINDOW_MS = 2_000L
 @Composable
 fun AppRoot(viewModel: AppViewModel, activity: Activity) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val icons = remember(state.childIcons) { state.childIcons.mapValues { it.value.asImageBitmap() } }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.error) {
@@ -188,7 +190,7 @@ fun AppRoot(viewModel: AppViewModel, activity: Activity) {
                     }
                     // Another child starts with a fresh screen: no search or filter carried over.
                     // So does the same child when a tapped notification leads here.
-                    is Screen.ChildDetail -> key(screen.child.uid, screen.visit) { CompositionLocalProvider(LocalPictureLoader provides viewModel::flaggedPicture) { ChildDetailScreen(
+                    is Screen.ChildDetail -> key(screen.child.uid, screen.visit) { CompositionLocalProvider(LocalPictureLoader provides viewModel::flaggedPicture, LocalAppIcons provides icons) { ChildDetailScreen(
                         child = screen.child,
                         children = state.members.filter { it.role == Role.CHILD },
                         onSwitchChild = viewModel::switchChild,

@@ -775,6 +775,12 @@ class GuardAccessibilityService : AccessibilityService() {
                 if (ended.totalMs > 0) devices?.closeDay(family, uid, ended, today)
             }
         }
+        // The icons of apps the parents have not got yet, so their phone can show them.
+        devices?.let { repo ->
+            runCatching {
+                AppIconReport.sendMissing(this@GuardAccessibilityService, repo, family, uid, snapshot.apps.map { it.packageName })
+            }
+        }
     }
 
     private companion object {

@@ -1,5 +1,8 @@
 package com.mcbane23.parentalcontrol.data
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentReference
@@ -28,6 +31,8 @@ import kotlinx.coroutines.tasks.await
  *  - reports/history        -> days: { yyyy-MM-dd: { apps: { package: { label, ms } } } }, the
  *                              used apps of each of the last [UsageHistory.KEEP_DAYS] days
  *  - reports/location       -> lat, lng, accuracy, time, battery
+ *  - reports/icons          -> icons: { package: base64 WebP }, each app's icon, small, sent once
+ *                              per app by the child phone (see [com.mcbane23.parentalcontrol.child.AppIconReport])
  *  - reports/notifications  -> items: [ { pkg, app, title, text, at } ], the notifications the
  *                              phone last received, oldest first, at most [NotificationLog.MAX]
  *  - settings/locate        -> at (a parent asking for a fresh position)
@@ -57,6 +62,9 @@ class DeviceRepository(private val db: FirebaseFirestore) {
 
     private fun locationDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("reports").document("location")
+
+    private fun iconsDoc(familyId: String, childUid: String) =
+        device(familyId, childUid).collection("reports").document("icons")
 
     private fun locateDoc(familyId: String, childUid: String) =
         device(familyId, childUid).collection("settings").document("locate")
@@ -193,6 +201,20 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 apps = parseApps(doc.get("apps"))
                     .sortedWith(compareByDescending<AppUsage> { it.usedTodayMs }.thenBy { it.label.lowercase() }),
             )
+        }
+
+    /** Called on the child phone with the icons of apps not sent before. Merged, so the others stay. */
+    fun reportIcons(familyId: String, childUid: String, icons: Map<String, String>): Task<Void> =
+        iconsDoc(familyId, childUid).set(mapOf("icons" to icons), SetOptions.merge())
+
+    /** Each app's icon as the child phone sent it, by package name. Apps without one are missing. */
+    fun icons(familyId: String, childUid: String): Flow<Map<String, Bitmap>> =
+        iconsDoc(familyId, childUid).snapshots { doc ->
+            (doc.get("icons") as? Map<*, *>).orEmpty().mapNotNull { (pkg, value) ->
+                val bytes = runCatching { Base64.decode(value as? String ?: return@mapNotNull null, Base64.NO_WRAP) }
+                    .getOrNull() ?: return@mapNotNull null
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { pkg.toString() to it }
+            }.toMap()
         }
 
     fun rules(familyId: String, childUid: String): Flow<ChildRules> =

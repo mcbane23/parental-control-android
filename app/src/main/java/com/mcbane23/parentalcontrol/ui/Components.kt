@@ -163,7 +163,13 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 
 /** A ring that fills as time is used up, and turns red when the limit is reached. */
 @Composable
-fun UsageRing(fraction: Float, modifier: Modifier = Modifier, size: Dp = 72.dp) {
+fun UsageRing(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    size: Dp = 72.dp,
+    /** What the middle says; the share used, as a percentage, when not given. */
+    label: String? = null,
+) {
     val shown = fraction.coerceIn(0f, 1f)
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
@@ -175,7 +181,7 @@ fun UsageRing(fraction: Float, modifier: Modifier = Modifier, size: Dp = 72.dp) 
             strokeCap = StrokeCap.Round,
         )
         Text(
-            "${(shown * 100).toInt()}%",
+            label ?: "${(shown * 100).toInt()}%",
             style = if (size >= 96.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
         )
     }

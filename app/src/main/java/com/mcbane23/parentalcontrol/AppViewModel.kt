@@ -120,6 +120,8 @@ data class UiState(
     val childLoaded: Boolean = false,
     /** The app list as last reported, and the day it belongs to. See [UsageHistory.appsOn]. */
     val childUsage: UsageReport = UsageReport(),
+    /** The icons of the child's apps, by package name, as its phone sent them. */
+    val childIcons: Map<String, android.graphics.Bitmap> = emptyMap(),
     /** Usage per day, oldest first. */
     val childHistory: List<DayUsage> = emptyList(),
     val childRules: ChildRules = ChildRules(),
@@ -839,6 +841,12 @@ class AppViewModel(
                         .collect { usage -> _state.update { it.copy(childUsage = usage) } }
                 }
                 launch {
+                    // Older child phones send no icons; letters stand in for them.
+                    devices.icons(familyId, childUid)
+                        .catch { }
+                        .collect { icons -> _state.update { it.copy(childIcons = icons) } }
+                }
+                launch {
                     devices.history(familyId, childUid)
                         .catch { e -> _state.update { it.copy(error = e.message) } }
                         .collect { history -> _state.update { it.copy(childHistory = history) } }
@@ -871,7 +879,7 @@ class AppViewModel(
         childJob?.cancel()
         childJob = null
         if (!clear) return
-        _state.update { it.copy(childStatus = null, childLoaded = false, childUsage = UsageReport(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings(), childContentSettings = ContentSettings()) }
+        _state.update { it.copy(childStatus = null, childLoaded = false, childUsage = UsageReport(), childIcons = emptyMap(), childHistory = emptyList(), childRules = ChildRules(), childLocation = null, childAlerts = emptyList(), childZones = emptyList(), childNotifications = emptyList(), childNotificationSettings = NotificationSettings(), childContentSettings = ContentSettings()) }
     }
 
     /**

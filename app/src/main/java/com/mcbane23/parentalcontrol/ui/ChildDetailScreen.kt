@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -779,36 +781,65 @@ private fun LazyListScope.groupSection(
     if (query.isNotBlank() && shown.isEmpty()) return
     if (apps.isEmpty() && group == AppGroups.ALWAYS) return
     val usedMs = members.sumOf { it.usedTodayMs }
+    // The whole group is one card: its header, then its apps as rows, most used first.
     item(key = "group:$group") {
-        GroupHeader(
-            name = groupName(group, rules),
-            appCount = members.size,
-            usedMs = usedMs,
-            limitMinutes = limitMinutes,
-            always = group == AppGroups.ALWAYS,
-            extraToday = rules.extraToday?.on(today, ExtraTime.groupKey(group)),
-            onExtend = onExtend.takeIf { canManage && limitMinutes != null },
-            onEdit = onEditGroup.takeIf { canManage },
-            onPickApps = onPickApps.takeIf { canManage && apps.isNotEmpty() },
-        )
-    }
-    if (members.isEmpty()) {
-        item(key = "empty:$group") {
-            Text(
-                if (canManage) "No apps here yet. Tap Apps to choose them." else "No apps in this group.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+        AppCard {
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)) {
+                GroupHeader(
+                    name = groupName(group, rules),
+                    appCount = members.size,
+                    usedMs = usedMs,
+                    limitMinutes = limitMinutes,
+                    always = group == AppGroups.ALWAYS,
+                    extraToday = rules.extraToday?.on(today, ExtraTime.groupKey(group)),
+                    onExtend = onExtend.takeIf { canManage && limitMinutes != null },
+                    onEdit = onEditGroup.takeIf { canManage },
+                    onPickApps = onPickApps.takeIf { canManage && apps.isNotEmpty() },
+                )
+                if (members.isEmpty()) {
+                    Text(
+                        if (canManage) "No apps here yet. Tap Choose apps to add some." else "No apps in this group.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp),
+                    )
+                }
+                // Apps not used today and without a rule of their own wait behind one line,
+                // unless a search is looking for them.
+                val (active, idle) = shown.partition { app ->
+                    val rule = rules.apps[app.packageName]
+                    app.usedTodayMs > 0 || rule?.blocked == true || rule?.limitMinutes != null
+                }
+                var showIdle by rememberSaveable(group) { mutableStateOf(false) }
+                val visible = if (query.isNotBlank() || showIdle) active + idle else active
+                visible.forEach { app ->
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AppRow(
+                        app = app,
+                        rule = rules.apps[app.packageName] ?: AppRule(),
+                        extraToday = rules.extraToday?.on(today, ExtraTime.appKey(app.packageName)),
+                        onEdit = if (canManage) ({ onEditApp(app) }) else null,
+                    )
+                }
+                if (idle.isNotEmpty() && query.isBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (idle.size == 1) "1 app not used today" else "${idle.size} apps not used today",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { showIdle = !showIdle }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (showIdle) "Hide" else "Show")
+                        }
+                    }
+                }
+            }
         }
-    }
-    items(shown, key = { "app:${it.packageName}" }) { app ->
-        AppRow(
-            app = app,
-            rule = rules.apps[app.packageName] ?: AppRule(),
-            extraToday = rules.extraToday?.on(today, ExtraTime.appKey(app.packageName)),
-            onEdit = if (canManage) ({ onEditApp(app) }) else null,
-        )
     }
 }
 
@@ -890,37 +921,40 @@ private fun GroupHeader(
 private fun AppRow(app: AppUsage, rule: AppRule, extraToday: Int?, onEdit: (() -> Unit)?) {
     val used = if (app.usedTodayMs > 0) "${formatDuration(app.usedTodayMs)} today" else "Not used today"
     val limit = rule.limitMinutes?.let { ExtraTime.extend(it, extraToday) }
-    AppCard(onClick = onEdit) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Avatar(app.label, size = 36.dp, tone = if (rule.blocked) Tone.Attention else Tone.Accent)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(
-                        used,
-                        limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" },
-                        extraToday?.takeIf { !rule.blocked && rule.limitMinutes != null }?.let { "${extraLabel(it)} today" },
-                    )
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(MaterialTheme.shapes.small)
+            .then(if (onEdit != null) Modifier.clickable(onClick = onEdit) else Modifier)
+            .padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AppIcon(app.packageName, app.label, size = 36.dp, blocked = rule.blocked)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(
+                    used,
+                    limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" },
+                    extraToday?.takeIf { !rule.blocked && rule.limitMinutes != null }?.let { "${extraLabel(it)} today" },
                 )
-                if (limit != null && !rule.blocked) {
-                    UsageBar(app.usedTodayMs / (limit * 60_000f), Modifier.padding(top = 4.dp))
-                }
+                    .joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (limit != null && !rule.blocked) {
+                UsageBar(app.usedTodayMs / (limit * 60_000f), Modifier.padding(top = 4.dp))
             }
-            if (rule.blocked) StatusChip("Blocked", Tone.Attention)
-            if (onEdit != null) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+        if (rule.blocked) StatusChip("Blocked", Tone.Attention)
+        if (onEdit != null) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -984,28 +1018,39 @@ private fun TodayCard(
     AppCard {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (limit != null) UsageRing(defaultUsed / (limit * 60_000f), size = 104.dp)
+                val left = limit?.let { (it * 60_000L - defaultUsed).coerceAtLeast(0L) }
+                if (limit != null && left != null) {
+                    UsageRing(defaultUsed / (limit * 60_000f), size = 104.dp, label = if (left > 0) formatDuration(left) else "0m")
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        if (limit != null) "$DEFAULT_GROUP_NAME today" else "Screen time today",
+                        if (limit != null) "Left today, $DEFAULT_GROUP_NAME" else "Screen time today",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        formatDuration(if (limit != null) defaultUsed else totalUsed),
+                        when {
+                            limit == null -> formatDuration(totalUsed)
+                            left == 0L -> "Time is up"
+                            else -> "${formatDuration(left ?: 0L)} of ${formatMinutes(limit)}"
+                        },
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
                         when {
                             !reportedToday -> "The phone has not reported yet today."
                             limit == null -> "in all apps together"
-                            defaultUsed >= limit * 60_000L -> "Limit of ${formatMinutes(limit)} is used up"
-                            else -> "${formatDuration(limit * 60_000L - defaultUsed)} left of ${formatMinutes(limit)}"
+                            else -> "${formatDuration(totalUsed)} in all apps"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            // The Default group is the ring above; the other groups follow, each with its own time.
+            if (rules.groups.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                rules.groups.forEach { group -> GroupTime(group.name, used[group.id] ?: 0L, group.limitMinutes) }
             }
             // The most common thing to do here, a child asking for a little more, is one tap away.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1018,35 +1063,30 @@ private fun TodayCard(
                 }
                 TextButton(onClick = onOpenApps, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apps and limits") }
             }
-            if (limit != null && reportedToday) {
-                Text(
-                    "${formatDuration(totalUsed)} in all apps today",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            GroupTime(DEFAULT_GROUP_NAME, used[null] ?: 0L, rules.dailyLimitMinutes)
-            rules.groups.forEach { group -> GroupTime(group.name, used[group.id] ?: 0L, group.limitMinutes) }
         }
     }
 }
 
 @Composable
 private fun GroupTime(name: String, usedMs: Long, limitMinutes: Int?) {
+    // A group whose limit was lifted for today has one that cannot run out.
+    val limit = limitMinutes?.takeIf { it < ExtraTime.MAX_DAY_MINUTES }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            val left = limit?.let { (it * 60_000L - usedMs).coerceAtLeast(0L) }
             Text(
-                if (limitMinutes != null) {
-                    "${formatDuration(usedMs)} of ${formatMinutes(limitMinutes)}"
-                } else {
-                    "${formatDuration(usedMs)}, no limit"
+                when {
+                    limitMinutes != null && limit == null -> "${formatDuration(usedMs)}, no limit today"
+                    limit == null -> "${formatDuration(usedMs)}, no limit"
+                    left == 0L -> "Time is up (${formatMinutes(limit)})"
+                    else -> "${formatDuration(left ?: 0L)} left of ${formatMinutes(limit)}"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (limitMinutes != null) UsageBar(usedMs / (limitMinutes * 60_000f))
+        if (limit != null) UsageBar(usedMs / (limit * 60_000f))
     }
 }
 
