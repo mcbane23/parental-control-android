@@ -139,13 +139,20 @@ class NotificationWatchService : NotificationListenerService() {
         val pkg = sbn.packageName ?: return
         if (pkg == packageName || pkg in muted) return
         val notification = sbn.notification ?: return
-        // Music players, downloads, calls in progress and the like are not messages to anyone,
-        // and a group's summary only repeats what its own notifications already said.
-        if (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = notification.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val incomingCall = NotificationLog.isIncomingCall(
+            category = notification.category,
+            callType = extras.getInt(EXTRA_CALL_TYPE, 0),
+            ringing = notification.fullScreenIntent != null,
+        )
+        // Music players, downloads, calls in progress and the like are not messages to anyone,
+        // and a group's summary only repeats what its own notifications already said. A phone
+        // that is ringing is the exception: who is calling the child matters to a parent.
+        if (!incomingCall && (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0)) return
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE) ?: callerOf(extras))?.toString()
         val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             ?.toString()
+            .let { if (incomingCall && it.isNullOrBlank()) NotificationLog.INCOMING_CALL_TEXT else it }
         val item = ChildNotification(
             packageName = pkg,
             appLabel = NotificationLog.clean(labelOf(pkg), NotificationLog.MAX_TITLE),
@@ -178,6 +185,12 @@ class NotificationWatchService : NotificationListenerService() {
         sendSoon()
     }
 
+    /** The caller's name from a call notification that gives no title of its own. */
+    private fun callerOf(extras: android.os.Bundle): CharSequence? = runCatching {
+        @Suppress("DEPRECATION")
+        (extras.get(EXTRA_CALL_PERSON) as? android.app.Person)?.name
+    }.getOrNull()
+
     private fun loaded(): List<ChildNotification> =
         items ?: NotificationStore.items(this).also { items = it }
 
@@ -208,6 +221,10 @@ class NotificationWatchService : NotificationListenerService() {
     companion object {
         private const val SEND_DELAY_MS = 15_000L
         private const val RETRY_MS = 60_000L
+
+        // Notification.EXTRA_CALL_TYPE and EXTRA_CALL_PERSON, read by name so older phones work too.
+        private const val EXTRA_CALL_TYPE = "android.callType"
+        private const val EXTRA_CALL_PERSON = "android.callPerson"
 
         /** Whether a parent has switched on notification access for this app. */
         fun hasAccess(context: Context): Boolean =
