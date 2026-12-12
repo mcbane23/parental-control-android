@@ -29,6 +29,23 @@ object NotificationLog {
     /** Apps repeat a notification while they update it; the same words within this time count once. */
     const val REPEAT_MS = 10 * 60_000L
 
+    /** Shown when a ringing phone's notification names the caller but says nothing more. */
+    const val INCOMING_CALL_TEXT = "Incoming call"
+
+    /**
+     * Whether a notification is a phone ringing, from the dialer or a chat app's call, rather
+     * than a call already in progress. Android's call style says which it is (1 incoming,
+     * 3 screening, 2 ongoing); without it a ringing phone is the one that opens full screen.
+     */
+    fun isIncomingCall(category: String?, callType: Int, ringing: Boolean): Boolean {
+        if (category != "call") return false
+        return when (callType) {
+            1, 3 -> true
+            2 -> false
+            else -> ringing
+        }
+    }
+
     /** One line, without odd spacing, and no longer than [max]. */
     fun clean(text: String?, max: Int): String {
         val line = text.orEmpty().replace(Regex("\\s+"), " ").trim()

@@ -100,4 +100,16 @@ class NotificationLogTest {
         assertFalse(PushSettings().enabled)
         assertTrue(PushSettings(childNotifications = true).enabled)
     }
+
+    @Test
+    fun aRingingPhoneCountsButACallInProgressDoesNot() {
+        assertTrue(NotificationLog.isIncomingCall("call", callType = 1, ringing = false))
+        assertTrue(NotificationLog.isIncomingCall("call", callType = 3, ringing = false))
+        assertFalse(NotificationLog.isIncomingCall("call", callType = 2, ringing = true))
+        // Without call style, a ringing phone is the one that opens full screen.
+        assertTrue(NotificationLog.isIncomingCall("call", callType = 0, ringing = true))
+        assertFalse(NotificationLog.isIncomingCall("call", callType = 0, ringing = false))
+        assertFalse(NotificationLog.isIncomingCall("msg", callType = 1, ringing = true))
+        assertFalse(NotificationLog.isIncomingCall(null, callType = 0, ringing = true))
+    }
 }

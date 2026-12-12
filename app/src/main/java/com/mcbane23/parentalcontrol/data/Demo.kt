@@ -121,6 +121,7 @@ object Demo {
             ),
             notifications = listOf(
                 ChildNotification("com.whatsapp", "WhatsApp", "Emma", "Are you coming to the park after school?", nowMillis - 6 * MINUTE),
+                ChildNotification("com.samsung.android.dialer", "Phone", "Grandma", "Incoming call", nowMillis - 11 * MINUTE),
                 ChildNotification("com.roblox.client", "Roblox", "Roblox", "Your friend Noah is playing Adopt Me!", nowMillis - 18 * MINUTE),
                 ChildNotification("com.whatsapp", "WhatsApp", "Class 5b", "Mrs Clark: Remember your swimming things for tomorrow.", nowMillis - 52 * MINUTE),
                 ChildNotification("com.google.android.youtube", "YouTube", "New video", "A channel you follow uploaded: Top 10 Minecraft builds", nowMillis - 2 * HOUR),
