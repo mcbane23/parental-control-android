@@ -79,7 +79,8 @@ fun LazyListScope.notificationControls(
                 Text(
                     if (canManage) {
                         "Switch off the apps you are not interested in. Their notifications are then " +
-                            "not sent from the child's phone at all, and not shown on yours."
+                            "not sent from the child's phone at all, and not shown on yours." +
+                            if (off.isEmpty()) "" else " Tap Choose to switch an app back on: switched off apps are at the top."
                     } else {
                         "A parent with full control chooses the apps."
                     },
