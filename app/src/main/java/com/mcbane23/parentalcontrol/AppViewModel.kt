@@ -34,6 +34,7 @@ import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.Role
 import com.mcbane23.parentalcontrol.data.UsageReport
 import com.mcbane23.parentalcontrol.data.UserProfile
+import com.mcbane23.parentalcontrol.data.WeekLimit
 import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
 import kotlinx.coroutines.CancellationException
@@ -503,16 +504,18 @@ class AppViewModel(
     private fun childName(uid: String): String =
         _state.value.members.firstOrNull { it.uid == uid }?.name?.ifBlank { null } ?: "another phone"
 
-    fun setDailyLimit(minutes: Int?) = launchAction {
-        if (updateDemoChild { it.copy(rules = it.rules.copy(dailyLimitMinutes = minutes)) }) return@launchAction
+    /** Sets the default group's limit, the same every day or by day of the week; null removes it. */
+    fun setDailyLimit(limit: WeekLimit?) = launchAction {
+        if (updateDemoChild { it.copy(rules = Demo.withDailyLimit(it.rules, limit)) }) return@launchAction
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
-        requireDevices().setDailyLimit(detail.family.id, detail.child.uid, minutes)
+        requireDevices().setDailyLimit(detail.family.id, detail.child.uid, limit)
     }
 
     /** Sets everything the app dialog edits: the block, the app's group and its own limit. */
-    fun setAppRule(packageName: String, blocked: Boolean, group: String?, minutes: Int?) = launchAction {
+    fun setAppRule(packageName: String, blocked: Boolean, group: String?, limit: WeekLimit?) = launchAction {
         val detail = _state.value.screen as? Screen.ChildDetail ?: return@launchAction
-        val rule = AppRule(blocked = blocked, limitMinutes = minutes, group = group)
+        val own = limit?.takeIf { it.minutes != null }
+        val rule = AppRule(blocked = blocked, limitMinutes = own?.minutes, group = group, limitByDay = own?.byDay.orEmpty())
         if (updateDemoChild { it.copy(rules = Demo.withAppRule(it.rules, packageName, rule)) }) return@launchAction
         requireDevices().setAppRule(detail.family.id, detail.child.uid, packageName, rule)
     }

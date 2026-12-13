@@ -7,6 +7,7 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -36,9 +37,10 @@ import kotlinx.coroutines.tasks.await
  *  - reports/notifications  -> items: [ { pkg, app, title, text, at } ], the notifications the
  *                              phone last received, oldest first, at most [NotificationLog.MAX]
  *  - settings/locate        -> at (a parent asking for a fresh position)
- *  - settings/rules         -> dailyLimitMinutes, apps: { package: { blocked, limitMinutes, group } },
+ *  - settings/rules         -> dailyLimitMinutes, dailyLimitByDay: { "1".. "7": minutes or -1 },
+ *                              apps: { package: { blocked, limitMinutes, group, limitByDay } },
  *                              extraToday: { day, minutes: { key: n } },
- *                              groups: { id: { name, limitMinutes } }, requireMobileData,
+ *                              groups: { id: { name, limitMinutes, limitByDay } }, requireMobileData,
  *                              pinSalt, pinHash, pinLength
  *  - settings/zones         -> zones: [ { id, name, lat, lng, radius, shared } ], a shared zone
  *                              is on every child phone of the family with the same id
@@ -226,10 +228,16 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                     groups.mapNotNull { (id, value) ->
                         val fields = value as? Map<*, *> ?: return@mapNotNull null
                         val minutes = (fields["limitMinutes"] as? Number)?.toInt() ?: return@mapNotNull null
-                        AppGroup(id.toString(), fields["name"]?.toString().orEmpty(), minutes)
+                        AppGroup(
+                            id.toString(),
+                            fields["name"]?.toString().orEmpty(),
+                            minutes,
+                            WeekLimit.parseByDay(fields["limitByDay"]),
+                        )
                     },
                 ),
                 dailyLimitMinutes = doc.getLong("dailyLimitMinutes")?.toInt(),
+                dailyLimitByDay = WeekLimit.parseByDay(doc.get("dailyLimitByDay")),
                 requireMobileData = doc.getBoolean("requireMobileData") != false,
                 pinSalt = doc.getString("pinSalt"),
                 pinHash = doc.getString("pinHash"),
@@ -241,6 +249,7 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                         blocked = fields["blocked"] == true,
                         limitMinutes = (fields["limitMinutes"] as? Number)?.toInt(),
                         group = fields["group"] as? String,
+                        limitByDay = WeekLimit.parseByDay(fields["limitByDay"]),
                     )
                 }.toMap(),
             )
@@ -476,16 +485,35 @@ class DeviceRepository(private val db: FirebaseFirestore) {
         rulesDoc(familyId, childUid).set(fields, SetOptions.merge()).await()
     }
 
-    suspend fun setDailyLimit(familyId: String, childUid: String, minutes: Int?) {
+    /**
+     * Sets the default group's limit with its days of the week, or removes it with null.
+     * Written over the old value rather than merged, so a day taken out does not linger.
+     */
+    suspend fun setDailyLimit(familyId: String, childUid: String, limit: WeekLimit?) {
+        val byDay: Any = limit?.byDay?.takeIf { it.isNotEmpty() }?.let(WeekLimit::storedByDay) ?: FieldValue.delete()
         rulesDoc(familyId, childUid)
-            .set(mapOf("dailyLimitMinutes" to minutes), SetOptions.merge())
+            .set(
+                mapOf("dailyLimitMinutes" to limit?.minutes, "dailyLimitByDay" to byDay),
+                SetOptions.mergeFields("dailyLimitMinutes", "dailyLimitByDay"),
+            )
             .await()
     }
 
+    /** Replaces everything set for one app: its block, own limit with its days, and group. */
     suspend fun setAppRule(familyId: String, childUid: String, packageName: String, rule: AppRule) {
-        val value = mapOf("blocked" to rule.blocked, "limitMinutes" to rule.limitMinutes, "group" to rule.group)
+        val value = mapOf(
+            "blocked" to rule.blocked,
+            "limitMinutes" to rule.limitMinutes,
+            "group" to rule.group,
+            "limitByDay" to WeekLimit.storedByDay(rule.limitByDay),
+        )
+        // The app's whole entry is replaced, so days taken out of its limit do not linger.
+        // A field path, because package names have dots in them.
         rulesDoc(familyId, childUid)
-            .set(mapOf("apps" to mapOf(packageName to value)), SetOptions.merge())
+            .set(
+                mapOf("apps" to mapOf(packageName to value)),
+                SetOptions.mergeFieldPaths(listOf(FieldPath.of("apps", packageName))),
+            )
             .await()
     }
 
@@ -513,11 +541,19 @@ class DeviceRepository(private val db: FirebaseFirestore) {
             .await()
     }
 
-    /** Adds a group, or changes the name and limit of the one with the same id. */
+    /** Adds a group, or changes the name and limit (with its days) of the one with the same id. */
     suspend fun saveGroup(familyId: String, childUid: String, group: AppGroup) {
-        val value = mapOf("name" to group.name, "limitMinutes" to group.limitMinutes)
+        val value = mapOf(
+            "name" to group.name,
+            "limitMinutes" to group.limitMinutes,
+            "limitByDay" to WeekLimit.storedByDay(group.limitByDay),
+        )
+        // The group's whole entry is replaced, so days taken out of its limit do not linger.
         rulesDoc(familyId, childUid)
-            .set(mapOf("groups" to mapOf(group.id to value)), SetOptions.merge())
+            .set(
+                mapOf("groups" to mapOf(group.id to value)),
+                SetOptions.mergeFieldPaths(listOf(FieldPath.of("groups", group.id))),
+            )
             .await()
     }
 
