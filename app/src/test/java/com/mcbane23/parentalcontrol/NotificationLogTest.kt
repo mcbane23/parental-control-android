@@ -103,13 +103,17 @@ class NotificationLogTest {
 
     @Test
     fun aRingingPhoneCountsButACallInProgressDoesNot() {
-        assertTrue(NotificationLog.isIncomingCall("call", callType = 1, ringing = false))
-        assertTrue(NotificationLog.isIncomingCall("call", callType = 3, ringing = false))
-        assertFalse(NotificationLog.isIncomingCall("call", callType = 2, ringing = true))
-        // Without call style, a ringing phone is the one that opens full screen.
-        assertTrue(NotificationLog.isIncomingCall("call", callType = 0, ringing = true))
-        assertFalse(NotificationLog.isIncomingCall("call", callType = 0, ringing = false))
-        assertFalse(NotificationLog.isIncomingCall("msg", callType = 1, ringing = true))
-        assertFalse(NotificationLog.isIncomingCall(null, callType = 0, ringing = true))
+        fun call(category: String? = "call", type: Int = 0, dialer: Boolean = false, ongoing: Boolean = true, timer: Boolean = false) =
+            NotificationLog.isIncomingCall(category, type, dialer, ongoing, timer)
+        assertTrue(call(type = 1, timer = true))
+        assertTrue(call(type = 3))
+        assertFalse(call(type = 2))
+        // Without call style: a call notification, or the phone app's ongoing one, with no timer.
+        assertTrue(call())
+        assertFalse(call(timer = true))
+        assertTrue(call(category = null, dialer = true))
+        assertFalse(call(category = null, dialer = true, timer = true))
+        assertFalse(call(category = null, dialer = false))
+        assertFalse(call(category = "msg", dialer = false))
     }
 }
