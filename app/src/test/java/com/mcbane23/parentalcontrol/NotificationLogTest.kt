@@ -80,19 +80,19 @@ class NotificationLogTest {
     }
 
     @Test
-    fun appListHasSendersFirstAndKeepsSwitchedOffApps() {
+    fun appListHasSwitchedOffAppsFirstThenSenders() {
         val list = listOf(
             note("a.chat", "Emma", "Hi", 3),
             note("a.chat", "Emma", "There?", 2),
             ChildNotification("c.hidden", "Hidden", "x", "", 1),
         )
         val apps = NotificationApps.list(list, muted = setOf("d.gone", "b.game"), installed = mapOf("b.game" to "Game", "a.chat" to "Chat", "e.maps" to "Maps"))
-        assertEquals(listOf("a.chat", "c.hidden", "d.gone", "b.game", "e.maps"), apps.map { it.packageName })
-        assertEquals(listOf(2, 1, 0, 0, 0), apps.map { it.count })
+        assertEquals(listOf("d.gone", "b.game", "a.chat", "c.hidden", "e.maps"), apps.map { it.packageName })
+        assertEquals(listOf(0, 0, 2, 1, 0), apps.map { it.count })
         assertEquals(setOf("d.gone", "b.game"), apps.filter { it.muted }.map { it.packageName }.toSet())
         // The name the phone gave with the notification wins, a package without a name shows as itself.
-        assertEquals("chat", apps[0].label)
-        assertEquals("d.gone", apps[2].label)
+        assertEquals("chat", apps[2].label)
+        assertEquals("d.gone", apps[0].label)
     }
 
     @Test

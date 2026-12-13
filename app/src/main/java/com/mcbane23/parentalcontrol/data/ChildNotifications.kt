@@ -116,8 +116,9 @@ data class NotificationApp(
 object NotificationApps {
     /**
      * Every app a parent can switch: the apps that sent something, the apps that are
-     * switched off, and the other apps on the phone. The ones that sent the most come
-     * first, the rest by name.
+     * switched off, and the other apps on the phone. The switched off apps come first, so a
+     * parent finds them again to switch them back on; then the ones that sent the most,
+     * the rest by name.
      *
      * @param installed package name to label, for the apps the phone reported
      */
@@ -131,6 +132,6 @@ object NotificationApps {
         notifications.forEach { if (it.appLabel.isNotBlank()) labels[it.packageName] = it.appLabel }
         return (labels.keys + muted + counts.keys)
             .map { NotificationApp(it, labels[it] ?: it, counts[it] ?: 0, it in muted) }
-            .sortedWith(compareByDescending<NotificationApp> { it.count }.thenBy { it.label.lowercase() }.thenBy { it.packageName })
+            .sortedWith(compareByDescending<NotificationApp> { it.muted }.thenByDescending { it.count }.thenBy { it.label.lowercase() }.thenBy { it.packageName })
     }
 }
