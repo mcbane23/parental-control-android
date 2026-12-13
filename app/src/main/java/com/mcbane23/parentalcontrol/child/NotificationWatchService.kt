@@ -143,13 +143,26 @@ class NotificationWatchService : NotificationListenerService() {
         val incomingCall = NotificationLog.isIncomingCall(
             category = notification.category,
             callType = extras.getInt(EXTRA_CALL_TYPE, 0),
-            ringing = notification.fullScreenIntent != null,
+            fromDialer = pkg in dialers(),
+            ongoing = sbn.isOngoing,
+            timer = notification.`when` != 0L && extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
         )
         // Music players, downloads, calls in progress and the like are not messages to anyone,
         // and a group's summary only repeats what its own notifications already said. A phone
         // that is ringing is the exception: who is calling the child matters to a parent.
         if (!incomingCall && (sbn.isOngoing || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0)) return
-        val title = (extras.getCharSequence(Notification.EXTRA_TITLE) ?: callerOf(extras))?.toString()
+        // Samsung draws its call notification with a layout of its own, so the caller may be
+        // only in the call style's person, the big title or the ticker.
+        val title = (
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+                ?: if (incomingCall) {
+                    callerOf(extras)
+                        ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.takeIf { it.isNotBlank() }
+                        ?: notification.tickerText?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            )?.toString()
         val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             ?.toString()
             .let { if (incomingCall && it.isNullOrBlank()) NotificationLog.INCOMING_CALL_TEXT else it }
@@ -184,6 +197,15 @@ class NotificationWatchService : NotificationListenerService() {
         NotificationStore.save(this, kept)
         sendSoon()
     }
+
+    private var dialerPackages: Set<String>? = null
+
+    /** The known phone apps plus this phone's default one. */
+    private fun dialers(): Set<String> = dialerPackages ?: (
+        NotificationLog.DIALER_PACKAGES + listOfNotNull(
+            runCatching { getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage }.getOrNull(),
+        )
+        ).also { dialerPackages = it }
 
     /** The caller's name from a call notification that gives no title of its own. */
     private fun callerOf(extras: android.os.Bundle): CharSequence? = runCatching {
