@@ -39,6 +39,7 @@ import com.mcbane23.parentalcontrol.data.AppUsage
 import com.mcbane23.parentalcontrol.data.ChildRules
 import com.mcbane23.parentalcontrol.data.ExtraTime
 import com.mcbane23.parentalcontrol.data.RuleEngine
+import com.mcbane23.parentalcontrol.data.WeekLimit
 
 const val DEFAULT_GROUP_NAME = "Default group"
 const val ALWAYS_GROUP_NAME = "Always allowed"
@@ -55,11 +56,12 @@ fun groupName(group: String?, rules: ChildRules): String = when (group) {
 fun GroupDialog(
     group: AppGroup?,
     onDismiss: () -> Unit,
-    onSave: (name: String, limitMinutes: Int) -> Unit,
+    /** The limit's [WeekLimit.minutes] is never null: a group always has a limit. */
+    onSave: (name: String, limit: WeekLimit) -> Unit,
     onDelete: () -> Unit,
 ) {
     var name by remember { mutableStateOf(group?.name.orEmpty()) }
-    var minutes by remember { mutableStateOf(group?.limitMinutes ?: 60) }
+    val limit = rememberWeekLimitState(group?.weekLimit ?: WeekLimit(60), fallback = 60, allowNoLimit = false)
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete && group != null) {
         ConfirmDialog(
@@ -86,12 +88,12 @@ fun GroupDialog(
                     singleLine = true,
                 )
                 Text("Shared time per day", style = MaterialTheme.typography.labelLarge)
-                LimitPicker(minutes, onChange = { minutes = it })
+                WeekLimitEditor(limit)
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name.trim(), minutes) },
+                onClick = { onSave(name.trim(), limit.result()) },
                 enabled = name.isNotBlank(),
             ) { Text("Save") }
         },
@@ -115,15 +117,16 @@ fun AppRuleDialog(
     /** Opens the extra time for today on the app's own limit, which is passed in. */
     onExtraToday: ((limitMinutes: Int) -> Unit)? = null,
     onDismiss: () -> Unit,
-    onSave: (blocked: Boolean, group: String?, limitMinutes: Int?) -> Unit,
+    /** The app's own limit with its days, or null for none. */
+    onSave: (blocked: Boolean, group: String?, limit: WeekLimit?) -> Unit,
 ) {
     var blocked by remember { mutableStateOf(rule.blocked) }
     var group by remember { mutableStateOf(RuleEngine.groupOf(app.packageName, rules)) }
     var ownLimit by remember { mutableStateOf(rule.limitMinutes != null) }
-    var minutes by remember { mutableStateOf(rule.limitMinutes ?: 30) }
+    val limit = rememberWeekLimitState(rule.weekLimit, fallback = 30, allowNoLimit = true)
     val options = buildList<Pair<String?, String>> {
-        add(null to (rules.dailyLimitMinutes?.let { formatMinutes(it) } ?: "no limit"))
-        rules.groups.forEach { add(it.id to formatMinutes(it.limitMinutes)) }
+        add(null to WeekSummary.of(rules.defaultLimit))
+        rules.groups.forEach { add(it.id to WeekSummary.of(it.weekLimit)) }
         add(AppGroups.ALWAYS to "no shared limit")
     }
     AlertDialog(
@@ -186,7 +189,7 @@ fun AppRuleDialog(
                     }
                     Switch(checked = ownLimit, onCheckedChange = null)
                 }
-                if (ownLimit) LimitPicker(minutes, onChange = { minutes = it }, modifier = Modifier.padding(top = 8.dp))
+                if (ownLimit) WeekLimitEditor(limit, modifier = Modifier.padding(top = 8.dp))
                 // Only for the limit as it is saved: a new limit has to be saved first.
                 val savedLimit = rule.limitMinutes
                 if (onExtraToday != null && savedLimit != null && !rule.blocked) {
@@ -204,7 +207,9 @@ fun AppRuleDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(blocked, group, minutes.takeIf { ownLimit }) }) { Text("Save") }
+            TextButton(onClick = { onSave(blocked, group, limit.result().takeIf { ownLimit && it.minutes != null }) }) {
+                Text("Save")
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -329,8 +334,8 @@ fun ExtraTimeDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "$name: ${formatMinutes(limitMinutes)} a day. The extra time is for today only; " +
-                        "from tomorrow ${formatMinutes(limitMinutes)} applies again.",
+                    "$name: ${formatMinutes(limitMinutes)} today. The extra time is for today only; " +
+                        "from tomorrow the usual limit applies again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
