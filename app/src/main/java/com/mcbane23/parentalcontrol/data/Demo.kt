@@ -81,7 +81,9 @@ object Demo {
             apps = miaApps,
             history = history(day, miaApps),
             rules = ChildRules(
+                // Three hours on school days, four at the weekend.
                 dailyLimitMinutes = 180,
+                dailyLimitByDay = mapOf(6 to 240, 7 to 240),
                 groups = listOf(AppGroup("demo-learning", "Learning", limitMinutes = 240)),
                 apps = mapOf(
                     "com.google.android.youtube" to AppRule(limitMinutes = 60),
@@ -212,6 +214,10 @@ object Demo {
         zones.any { it.id == zone.id } -> zones.map { if (it.id == zone.id) zone else it }
         else -> zones + zone
     }
+
+    /** Sets the default group's limit with its days of the week, or removes it with null. */
+    fun withDailyLimit(rules: ChildRules, limit: WeekLimit?): ChildRules =
+        rules.copy(dailyLimitMinutes = limit?.minutes, dailyLimitByDay = limit?.byDay.orEmpty())
 
     fun withAppRule(rules: ChildRules, packageName: String, rule: AppRule): ChildRules =
         rules.copy(apps = rules.apps + (packageName to rule))

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +94,7 @@ import com.mcbane23.parentalcontrol.data.NotificationLog
 import com.mcbane23.parentalcontrol.data.NotificationSettings
 import com.mcbane23.parentalcontrol.data.PushSettings
 import com.mcbane23.parentalcontrol.data.RuleEngine
+import com.mcbane23.parentalcontrol.data.WeekLimit
 import com.mcbane23.parentalcontrol.data.Zone
 import com.mcbane23.parentalcontrol.data.Zones
 import java.util.UUID
@@ -153,9 +156,9 @@ fun ChildDetailScreen(
     alerts: List<Alert>,
     onSetRequireMobileData: (Boolean) -> Unit,
     onSetParentPin: (String?) -> Unit,
-    onSetDailyLimit: (Int?) -> Unit,
+    onSetDailyLimit: (WeekLimit?) -> Unit,
     /** Package name, whether it is blocked, group as in [AppRule.group], and the app's own limit in minutes. */
-    onSetAppRule: (String, Boolean, String?, Int?) -> Unit,
+    onSetAppRule: (String, Boolean, String?, WeekLimit?) -> Unit,
     /** Package name to its new group, for several apps at once. */
     onSetAppGroups: (Map<String, String?>) -> Unit,
     onSaveGroup: (AppGroup) -> Unit,
@@ -213,6 +216,8 @@ fun ChildDetailScreen(
         apps.associate { it.packageName to it.label },
     )
     val here = location?.let { Zones.at(zones, it.latitude, it.longitude) }
+    // The limits as set for today's day of the week, without extra time; [rules] as saved.
+    val weekdayRules = remember(rules, today) { RuleEngine.forWeekday(rules, today) }
 
     // The live viewer covers the whole child screen while it is open.
     Box(Modifier.fillMaxSize()) {
@@ -246,7 +251,7 @@ fun ChildDetailScreen(
                                 apps,
                                 reportedToday,
                                 onOpenApps = { onSelectTab(ChildTab.APPS) },
-                                onExtraTime = if (canManage && extraTargets(rules, apps, today).isNotEmpty()) {
+                                onExtraTime = if (canManage && extraTargets(weekdayRules, apps, today).isNotEmpty()) {
                                     { editing = Editing.ExtraPick }
                                 } else {
                                     null
@@ -270,7 +275,8 @@ fun ChildDetailScreen(
                         }
                         groupSection(
                             group = null,
-                            limitMinutes = rules.dailyLimitMinutes,
+                            limitMinutes = weekdayRules.dailyLimitMinutes,
+                            week = rules.defaultLimit,
                             rules = rules,
                             apps = apps,
                             query = query,
@@ -280,7 +286,7 @@ fun ChildDetailScreen(
                             onEditApp = { editing = Editing.App(it) },
                             today = today,
                             onExtend = {
-                                rules.dailyLimitMinutes?.let { limit ->
+                                weekdayRules.dailyLimitMinutes?.let { limit ->
                                     editing = Editing.Extra(ExtraTime.groupKey(null), DEFAULT_GROUP_NAME, limit)
                                 }
                             },
@@ -335,9 +341,11 @@ fun ChildDetailScreen(
                     }
                     ChildTab.APPS -> {
                         rules.groups.forEach { group ->
+                            val todayLimit = weekdayRules.groups.firstOrNull { it.id == group.id }?.limitMinutes ?: group.limitMinutes
                             groupSection(
                                 group = group.id,
-                                limitMinutes = group.limitMinutes,
+                                limitMinutes = todayLimit,
+                                week = group.weekLimit,
                                 rules = rules,
                                 apps = apps,
                                 query = query,
@@ -347,13 +355,14 @@ fun ChildDetailScreen(
                                 onEditApp = { editing = Editing.App(it) },
                                 today = today,
                                 onExtend = {
-                                    editing = Editing.Extra(ExtraTime.groupKey(group.id), group.name, group.limitMinutes)
+                                    editing = Editing.Extra(ExtraTime.groupKey(group.id), group.name, todayLimit)
                                 },
                             )
                         }
                         groupSection(
                             group = AppGroups.ALWAYS,
                             limitMinutes = null,
+                            week = null,
                             rules = rules,
                             apps = apps,
                             query = query,
@@ -501,19 +510,19 @@ fun ChildDetailScreen(
         )
         Editing.DefaultLimit -> LimitDialog(
             title = "$DEFAULT_GROUP_NAME limit",
-            current = rules.dailyLimitMinutes,
+            current = rules.defaultLimit.takeIf { it.minutes != null },
             onDismiss = { editing = null },
-            onSet = { minutes ->
-                onSetDailyLimit(minutes)
+            onSet = { limit ->
+                onSetDailyLimit(limit)
                 editing = null
             },
         )
         is Editing.Group -> GroupDialog(
             group = target.group,
             onDismiss = { editing = null },
-            onSave = { name, minutes ->
+            onSave = { name, limit ->
                 val id = target.group?.id ?: UUID.randomUUID().toString().take(8)
-                onSaveGroup(AppGroup(id, name, minutes))
+                onSaveGroup(AppGroup(id, name, limit.minutes ?: 60, limit.byDay))
                 // A new group is empty: go straight on to choosing its apps.
                 editing = if (target.group == null && apps.isNotEmpty()) Editing.GroupApps(id) else null
             },
@@ -524,7 +533,7 @@ fun ChildDetailScreen(
         )
         Editing.ExtraPick -> ExtraPickDialog(
             childName = child.name,
-            targets = extraTargets(rules, apps, today),
+            targets = extraTargets(weekdayRules, apps, today),
             loaded = loaded,
             onPick = { target -> editing = Editing.Extra(target.key, target.name, target.limitMinutes) },
             onDismiss = { editing = null },
@@ -554,12 +563,13 @@ fun ChildDetailScreen(
             rule = rules.apps[target.app.packageName] ?: AppRule(),
             rules = rules,
             extraToday = rules.extraToday?.on(today, ExtraTime.appKey(target.app.packageName)),
-            onExtraToday = { limit ->
-                editing = Editing.Extra(ExtraTime.appKey(target.app.packageName), target.app.label, limit)
+            // Extra time goes on the app's limit as it is today, if it has one today.
+            onExtraToday = weekdayRules.apps[target.app.packageName]?.limitMinutes?.let { limit ->
+                { _: Int -> editing = Editing.Extra(ExtraTime.appKey(target.app.packageName), target.app.label, limit) }
             },
             onDismiss = { editing = null },
-            onSave = { blocked, group, minutes ->
-                onSetAppRule(target.app.packageName, blocked, group, minutes)
+            onSave = { blocked, group, limit ->
+                onSetAppRule(target.app.packageName, blocked, group, limit)
                 editing = null
             },
         )
@@ -764,7 +774,10 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
  */
 private fun LazyListScope.groupSection(
     group: String?,
+    /** The limit as set for today's day of the week, before extra time. */
     limitMinutes: Int?,
+    /** The limit with its days of the week, null for a group without one. */
+    week: WeekLimit?,
     rules: ChildRules,
     apps: List<AppUsage>,
     query: String,
@@ -790,10 +803,12 @@ private fun LazyListScope.groupSection(
                     appCount = members.size,
                     usedMs = usedMs,
                     limitMinutes = limitMinutes,
+                    week = week?.takeIf { it.varies },
                     always = group == AppGroups.ALWAYS,
                     extraToday = rules.extraToday?.on(today, ExtraTime.groupKey(group)),
                     onExtend = onExtend.takeIf { canManage && limitMinutes != null },
                     onEdit = onEditGroup.takeIf { canManage },
+                    hasLimit = week?.minutes != null,
                     onPickApps = onPickApps.takeIf { canManage && apps.isNotEmpty() },
                 )
                 if (members.isEmpty()) {
@@ -817,6 +832,7 @@ private fun LazyListScope.groupSection(
                     AppRow(
                         app = app,
                         rule = rules.apps[app.packageName] ?: AppRule(),
+                        weekday = WeekLimit.weekday(today),
                         extraToday = rules.extraToday?.on(today, ExtraTime.appKey(app.packageName)),
                         onEdit = if (canManage) ({ onEditApp(app) }) else null,
                     )
@@ -850,12 +866,16 @@ private fun GroupHeader(
     appCount: Int,
     usedMs: Long,
     limitMinutes: Int?,
+    /** The limit by day of the week, only when it is not the same every day. */
+    week: WeekLimit?,
     always: Boolean,
     /** Extra minutes given for today, [ExtraTime.UNLIMITED], or null. */
     extraToday: Int?,
     onExtend: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onPickApps: (() -> Unit)?,
+    /** Whether a limit is set on any day, which decides between "Set" and "Change". */
+    hasLimit: Boolean,
 ) {
     val count = if (appCount == 1) "1 app" else "$appCount apps"
     // What applies today; the stored limit stays as it is for tomorrow.
@@ -879,9 +899,16 @@ private fun GroupHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (todayLimit != null) UsageBar(usedMs / (todayLimit * 60_000f), Modifier.padding(top = 2.dp))
+            if (week != null) {
+                Text(
+                    WeekSummary.of(week),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (limitMinutes != null && extraToday != null) {
                 Text(
-                    "${extraLabel(extraToday)} for today only. From tomorrow ${formatMinutes(limitMinutes)} again.",
+                    "${extraLabel(extraToday)} for today only. From tomorrow the usual limit again.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -903,7 +930,7 @@ private fun GroupHeader(
                         TextButton(onClick = onEdit, contentPadding = compact) {
                             Text(
                                 when {
-                                    limitMinutes == null -> "Set limit"
+                                    !hasLimit && !always -> "Set limit"
                                     name == DEFAULT_GROUP_NAME -> "Change limit"
                                     else -> "Edit group"
                                 },
@@ -918,9 +945,12 @@ private fun GroupHeader(
 
 /** One app. A tap opens everything that can be set for it: block, group and its own limit. */
 @Composable
-private fun AppRow(app: AppUsage, rule: AppRule, extraToday: Int?, onEdit: (() -> Unit)?) {
+private fun AppRow(app: AppUsage, rule: AppRule, weekday: Int?, extraToday: Int?, onEdit: (() -> Unit)?) {
     val used = if (app.usedTodayMs > 0) "${formatDuration(app.usedTodayMs)} today" else "Not used today"
-    val limit = rule.limitMinutes?.let { ExtraTime.extend(it, extraToday) }
+    // The app's own limit as set for today's day of the week.
+    val dayLimit = if (weekday == null) rule.limitMinutes else rule.weekLimit.on(weekday)
+    val limit = dayLimit?.let { ExtraTime.extend(it, extraToday) }
+    val varies = rule.limitMinutes != null && rule.weekLimit.varies
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -937,8 +967,9 @@ private fun AppRow(app: AppUsage, rule: AppRule, extraToday: Int?, onEdit: (() -
             Text(
                 listOfNotNull(
                     used,
-                    limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" },
-                    extraToday?.takeIf { !rule.blocked && rule.limitMinutes != null }?.let { "${extraLabel(it)} today" },
+                    limit?.takeIf { !rule.blocked }?.let { "own limit ${formatMinutes(it)}" + if (varies) " today" else "" },
+                    "no own limit today".takeIf { !rule.blocked && varies && dayLimit == null },
+                    extraToday?.takeIf { !rule.blocked && dayLimit != null }?.let { "${extraLabel(it)} today" },
                 )
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
@@ -1243,20 +1274,25 @@ private fun PermissionsCard(status: DeviceStatus?, loaded: Boolean) {
     }
 }
 
+/** The default group's limit, the same every day or by day of the week. */
 @Composable
 private fun LimitDialog(
     title: String,
-    current: Int?,
+    /** The limit as saved, or null when there is none. */
+    current: WeekLimit?,
     onDismiss: () -> Unit,
-    onSet: (Int?) -> Unit,
+    /** The new limit, or null to remove it. */
+    onSet: (WeekLimit?) -> Unit,
 ) {
-    var minutes by remember { mutableStateOf(current ?: 120) }
+    val limit = rememberWeekLimitState(current ?: WeekLimit(120), fallback = 120, allowNoLimit = true)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { LimitPicker(minutes, onChange = { minutes = it }) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) { WeekLimitEditor(limit) }
+        },
         confirmButton = {
-            TextButton(onClick = { onSet(minutes) }) { Text("Save") }
+            TextButton(onClick = { onSet(limit.result().takeIf { it.minutes != null }) }) { Text("Save") }
         },
         dismissButton = {
             Row {

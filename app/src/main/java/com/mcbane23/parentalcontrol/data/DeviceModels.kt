@@ -1,5 +1,7 @@
 package com.mcbane23.parentalcontrol.data
 
+import java.time.LocalDate
+
 /** What a child phone last reported about itself. */
 data class DeviceStatus(
     val lastSeenMillis: Long,
@@ -45,14 +47,22 @@ data class AppRule(
      * "always allowed", or null for the default group.
      */
     val group: String? = null,
-)
+    /** Days of the week whose own limit differs from [limitMinutes], see [WeekLimit]. */
+    val limitByDay: Map<Int, Int> = emptyMap(),
+) {
+    val weekLimit: WeekLimit get() = WeekLimit(limitMinutes, limitByDay)
+}
 
 /** Apps that share one daily limit, on top of the default group every other app is in. */
 data class AppGroup(
     val id: String,
     val name: String,
     val limitMinutes: Int,
-)
+    /** Days of the week whose shared limit differs from [limitMinutes], see [WeekLimit]. */
+    val limitByDay: Map<Int, Int> = emptyMap(),
+) {
+    val weekLimit: WeekLimit get() = WeekLimit(limitMinutes, limitByDay)
+}
 
 object AppGroups {
     /** [AppRule.group] of an app that no shared limit applies to. Never the id of a real group. */
@@ -94,6 +104,8 @@ object AppGroups {
 data class ChildRules(
     /** The shared limit of the default group: every app that is not in another group. */
     val dailyLimitMinutes: Int? = null,
+    /** Days of the week whose default group limit differs from [dailyLimitMinutes], see [WeekLimit]. */
+    val dailyLimitByDay: Map<Int, Int> = emptyMap(),
     val apps: Map<String, AppRule> = emptyMap(),
     val groups: List<AppGroup> = emptyList(),
     /** Lock apps when the child switches mobile data off away from Wi-Fi. */
@@ -107,6 +119,66 @@ data class ChildRules(
     val extraToday: ExtraTime? = null,
 ) {
     val pinSet: Boolean get() = !pinSalt.isNullOrEmpty() && !pinHash.isNullOrEmpty()
+
+    /** The default group's limit with its days of the week. */
+    val defaultLimit: WeekLimit get() = WeekLimit(dailyLimitMinutes, dailyLimitByDay)
+}
+
+/**
+ * A daily limit that can differ by day of the week, for example longer at the weekend.
+ * [minutes] is the limit on every day not in [byDay] (and the only one older app versions
+ * know); [byDay] maps a day, 1 = Monday to 7 = Sunday, to its own minutes or [NO_LIMIT].
+ * An empty [byDay] means the same limit every day, as all limits were before.
+ */
+data class WeekLimit(val minutes: Int?, val byDay: Map<Int, Int> = emptyMap()) {
+    /** True when not every day has the same limit. */
+    val varies: Boolean get() = week().distinct().size > 1
+
+    /** The limit on [weekday] (1 = Monday), null for no limit. */
+    fun on(weekday: Int): Int? {
+        val own = byDay[weekday] ?: return minutes
+        return own.takeIf { it != NO_LIMIT && it > 0 }
+    }
+
+    /** The limit of each day, Monday first, null for no limit. */
+    fun week(): List<Int?> = DAYS.map(::on)
+
+    companion object {
+        const val NO_LIMIT = -1
+        val DAYS = 1..7
+
+        /** Day of the week of a yyyy-MM-dd date, 1 = Monday, or null if it cannot be read. */
+        fun weekday(date: String): Int? = runCatching { LocalDate.parse(date).dayOfWeek.value }.getOrNull()
+
+        /**
+         * The limit for seven days, Monday first. The most common limit becomes [minutes], so
+         * an older app version that only knows that one still gets the usual day's limit,
+         * and only the days that differ are kept in [byDay]. Seven days without a limit is
+         * no limit at all.
+         */
+        fun of(week: List<Int?>): WeekLimit {
+            require(week.size == 7)
+            val limited = week.filterNotNull()
+            if (limited.isEmpty()) return WeekLimit(null)
+            val counts = limited.groupingBy { it }.eachCount()
+            val base = limited.first { counts[it] == counts.values.max() }
+            val byDay = DAYS.filter { week[it - 1] != base }.associateWith { week[it - 1] ?: NO_LIMIT }
+            return WeekLimit(base, byDay)
+        }
+
+        /** Reads [byDay] as Firestore keeps it: day number as text to minutes. */
+        fun parseByDay(value: Any?): Map<Int, Int> {
+            val map = value as? Map<*, *> ?: return emptyMap()
+            return map.mapNotNull { (day, minutes) ->
+                val d = day.toString().toIntOrNull()?.takeIf { it in DAYS } ?: return@mapNotNull null
+                val m = (minutes as? Number)?.toInt()?.takeIf { it == NO_LIMIT || it > 0 } ?: return@mapNotNull null
+                d to m
+            }.toMap()
+        }
+
+        /** [byDay] as Firestore keeps it: map keys have to be text. */
+        fun storedByDay(byDay: Map<Int, Int>): Map<String, Int> = byDay.mapKeys { it.key.toString() }
+    }
 }
 
 /**
@@ -160,10 +232,37 @@ enum class BlockReason { BLOCKED, APP_LIMIT, DAILY_LIMIT, GROUP_LIMIT, MOBILE_DA
 
 object RuleEngine {
     /**
-     * The rules as they apply on [today]: every limit with that day's extra time added, and a
-     * limit lifted for the day gone. The stored limits are not changed.
+     * The rules with every limit set to what it is on the day of the week of [date]
+     * (yyyy-MM-dd, the child phone's local date). The days of the week are gone from the
+     * result, so it can be used like rules that never had any.
      */
-    fun forDay(rules: ChildRules, today: String): ChildRules {
+    fun forWeekday(rules: ChildRules, date: String): ChildRules {
+        val weekday = WeekLimit.weekday(date) ?: return rules
+        val none = rules.dailyLimitByDay.isEmpty() && rules.groups.all { it.limitByDay.isEmpty() } &&
+            rules.apps.values.all { it.limitByDay.isEmpty() }
+        if (none) return rules
+        return rules.copy(
+            dailyLimitMinutes = rules.defaultLimit.on(weekday),
+            dailyLimitByDay = emptyMap(),
+            // A group has to have a limit; with none that day it gets one that cannot run out.
+            groups = rules.groups.map { group ->
+                if (group.limitByDay.isEmpty()) return@map group
+                group.copy(limitMinutes = group.weekLimit.on(weekday) ?: ExtraTime.MAX_DAY_MINUTES, limitByDay = emptyMap())
+            },
+            apps = rules.apps.mapValues { (_, rule) ->
+                if (rule.limitByDay.isEmpty()) return@mapValues rule
+                rule.copy(limitMinutes = rule.weekLimit.on(weekday), limitByDay = emptyMap())
+            },
+        )
+    }
+
+    /**
+     * The rules as they apply on [today]: every limit as set for that day of the week, with
+     * that day's extra time added, and a limit lifted for the day gone. The stored limits are
+     * not changed.
+     */
+    fun forDay(stored: ChildRules, today: String): ChildRules {
+        val rules = forWeekday(stored, today)
         val extra = rules.extraToday?.takeIf { it.day == today && it.minutes.isNotEmpty() } ?: return rules
         return rules.copy(
             dailyLimitMinutes = rules.dailyLimitMinutes?.let {
