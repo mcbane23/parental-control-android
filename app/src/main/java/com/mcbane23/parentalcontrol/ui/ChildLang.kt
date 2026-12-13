@@ -26,7 +26,7 @@ fun formatDurationChild(ms: Long, serbian: Boolean = ChildLang.serbian): String 
     if (!serbian) return formatDuration(ms)
     val minutes = ms / 60_000
     return when {
-        minutes < 1 -> "Manje od minuta"
+        minutes < 1 -> "Manje od 1 min"
         minutes < 60 -> "$minutes min"
         minutes % 60 == 0L -> "${minutes / 60} h"
         else -> "${minutes / 60} h ${minutes % 60} min"

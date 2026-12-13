@@ -34,6 +34,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -176,15 +182,32 @@ fun UsageRing(
             progress = { shown },
             modifier = Modifier.fillMaxSize(),
             color = if (shown >= 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            strokeWidth = 10.dp,
+            strokeWidth = RING_STROKE,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
             strokeCap = StrokeCap.Round,
         )
-        Text(
-            label ?: "${(shown * 100).toInt()}%",
-            style = if (size >= 96.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
-        )
+        val text = label ?: "${(shown * 100).toInt()}%"
+        val base = if (size >= 96.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge
+        // The text stays on one line inside the stroke: a long time, a large font setting or
+        // another language makes it smaller rather than spill over the ring.
+        val room = with(LocalDensity.current) { (size - RING_STROKE * 2 - 16.dp).roundToPx() }
+        val measurer = rememberTextMeasurer()
+        val style = remember(text, base, room, measurer) { fittingStyle(measurer, text, base, room) }
+        Text(text, style = style, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
     }
+}
+
+private val RING_STROKE = 10.dp
+
+/** [base] made smaller, step by step, until [text] is at most [maxWidth] pixels wide on one line. */
+private fun fittingStyle(measurer: TextMeasurer, text: String, base: TextStyle, maxWidth: Int): TextStyle {
+    var style = base
+    var size = base.fontSize.value
+    while (size > 9f && measurer.measure(text, style, maxLines = 1, softWrap = false).size.width > maxWidth) {
+        size -= 1f
+        style = style.copy(fontSize = size.sp, lineHeight = (size * 1.2f).sp)
+    }
+    return style
 }
 
 /** A thin bar for the same purpose as [UsageRing]. */

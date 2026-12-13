@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -193,6 +192,12 @@ fun ChildDetailScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var notificationFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var activityKind by rememberSaveable { mutableStateOf(ActivityKind.ALL) }
+    // The phone's settings are no tab: they close back to the tab they were opened from.
+    var deviceFrom by rememberSaveable { mutableStateOf(ChildTab.OVERVIEW) }
+    val openDevice: () -> Unit = {
+        deviceFrom = tab.takeIf { it != ChildTab.DEVICE } ?: deviceFrom
+        onSelectTab(ChildTab.DEVICE)
+    }
     val shownNotifications = NotificationLog.visible(notifications, notificationSettings.muted)
     // Back undoes one thing at a time: a search or a filter on the tab first, then the tab
     // itself for Today, and only from Today does it leave the child.
@@ -202,6 +207,7 @@ fun ChildDetailScreen(
             tab == ChildTab.APPS && query.isNotEmpty() -> query = ""
             tab == ChildTab.NOTIFICATIONS && activityKind == ActivityKind.NOTIFICATIONS && filtering -> notificationFilter = null
             tab == ChildTab.NOTIFICATIONS && activityKind != ActivityKind.ALL -> activityKind = ActivityKind.ALL
+            tab == ChildTab.DEVICE -> onSelectTab(deviceFrom)
             tab != ChildTab.OVERVIEW -> onSelectTab(ChildTab.OVERVIEW)
             else -> onBack()
         }
@@ -226,7 +232,7 @@ fun ChildDetailScreen(
                     deviceOpen = tab == ChildTab.DEVICE,
                     // The arrow does what the back button does.
                     onBack = goBack,
-                    onOpenDevice = { onSelectTab(if (tab == ChildTab.DEVICE) ChildTab.OVERVIEW else ChildTab.DEVICE) },
+                    onOpenDevice = { if (tab == ChildTab.DEVICE) onSelectTab(deviceFrom) else openDevice() },
                 )
             },
             // The kind is part of the key so a change of filter starts the list from the top.
@@ -288,7 +294,7 @@ fun ChildDetailScreen(
                     }
                     ChildTab.NOTIFICATIONS -> {
                         item(key = "activity:kinds") {
-                            ActivityKinds(activityKind, onSelect = { activityKind = it }, onOpenSettings = { onSelectTab(ChildTab.DEVICE) })
+                            ActivityKinds(activityKind, onSelect = { activityKind = it })
                         }
                         if (loaded) when (activityKind) {
                             ActivityKind.ALL -> activityTimeline(
@@ -668,7 +674,7 @@ private fun ChildHeader(
 /** The three kinds of the Activity tab as a row of chips. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Unit, onOpenSettings: () -> Unit) {
+private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ActivityKind.entries.forEach { kind ->
             FilterChip(
@@ -678,11 +684,8 @@ private fun ActivityKinds(selected: ActivityKind, onSelect: (ActivityKind) -> Un
                 shape = PillShape,
             )
         }
-        Spacer(Modifier.weight(1f))
-        // The settings themselves are with the phone's settings, below the list they would push down.
-        IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Filled.Settings, contentDescription = "Activity settings")
-        }
+        // No settings button here: the activity settings are with the phone's settings, behind
+        // the phone button at the top, so there is one way in and back returns to this tab.
     }
 }
 
@@ -1020,7 +1023,7 @@ private fun TodayCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 val left = limit?.let { (it * 60_000L - defaultUsed).coerceAtLeast(0L) }
                 if (limit != null && left != null) {
-                    UsageRing(defaultUsed / (limit * 60_000f), size = 104.dp, label = if (left > 0) formatDuration(left) else "0m")
+                    UsageRing(defaultUsed / (limit * 60_000f), size = 104.dp, label = if (left > 0) formatDurationCompact(left) else "0 min")
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -1073,7 +1076,13 @@ private fun GroupTime(name: String, usedMs: Long, limitMinutes: Int?) {
     val limit = limitMinutes?.takeIf { it < ExtraTime.MAX_DAY_MINUTES }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                name,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val left = limit?.let { (it * 60_000L - usedMs).coerceAtLeast(0L) }
             Text(
                 when {
