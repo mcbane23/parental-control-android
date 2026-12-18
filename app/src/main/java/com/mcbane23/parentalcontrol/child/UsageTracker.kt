@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -156,6 +157,7 @@ object UsageTracker {
         val exempt = exemptPackages(context)
         val usage = usageToday(context)
         val counted = apps.keys - exempt
+        val battery = context.getSystemService(BatteryManager::class.java)
         val status = DeviceStatus(
             lastSeenMillis = System.currentTimeMillis(),
             day = today(),
@@ -169,6 +171,8 @@ object UsageTracker {
             notificationAccess = NotificationWatchService.hasAccess(context),
             microphoneAccess = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED,
+            batteryPercent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 },
+            charging = battery?.isCharging,
         )
         val list = counted.map { AppUsage(it, apps.getValue(it), usage[it] ?: 0L) }
         return Snapshot(status, list, usage)

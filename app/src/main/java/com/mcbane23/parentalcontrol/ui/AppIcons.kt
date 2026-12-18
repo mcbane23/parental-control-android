@@ -27,6 +27,9 @@ object AppIcons {
         )
     }
 
+    /** A lightning bolt: a phone that is charging. */
+    val Bolt: ImageVector by lazy { icon("Bolt", "M7,2v11h3v9l7,-12h-4l4,-8z") }
+
     /** A minus sign, beside the plus of [androidx.compose.material.icons.filled.Add]. */
     val Remove: ImageVector by lazy { icon("Remove", "M19,13H5v-2h14v2z") }
 

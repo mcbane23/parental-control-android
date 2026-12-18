@@ -23,6 +23,10 @@ data class DeviceStatus(
     val notificationAccess: Boolean = true,
     /** The microphone permission, which a parent needs to listen in live. Optional. */
     val microphoneAccess: Boolean = true,
+    /** Battery level, 0..100, at the time of the report. Null from phones on an older app version. */
+    val batteryPercent: Int? = null,
+    /** Whether the phone was plugged in and charging. Null when not reported. */
+    val charging: Boolean? = null,
 )
 
 data class ChildLocation(

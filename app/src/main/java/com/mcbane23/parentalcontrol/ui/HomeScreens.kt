@@ -2,6 +2,7 @@ package com.mcbane23.parentalcontrol.ui
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -233,7 +240,19 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
                     tone = if (failed.isNotEmpty()) Tone.Attention else Tone.Accent,
                 )
                 Column(Modifier.weight(1f)) {
-                    Text(child.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            child.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        // The phone's own report is the freshest; older app versions only send
+                        // it with the position.
+                        val battery = status?.batteryPercent ?: summary?.location?.batteryPercent
+                        if (battery != null) BatteryBadge(battery, charging = status?.charging == true)
+                    }
                     Text(
                         line,
                         style = MaterialTheme.typography.bodySmall,
@@ -258,6 +277,51 @@ private fun ChildCard(child: Member, summary: ChildSummary?, onClick: () -> Unit
         }
     }
 }
+
+/** A small battery drawn to its level, the percentage, and a bolt while charging. */
+@Composable
+private fun BatteryBadge(percent: Int, charging: Boolean) {
+    val low = percent <= LOW_BATTERY_PERCENT && !charging
+    val color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    val label = if (charging) "Battery $percent%, charging" else "Battery $percent%"
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
+    ) {
+        Canvas(Modifier.size(width = 20.dp, height = 11.dp)) {
+            val stroke = 1.5.dp.toPx()
+            val tip = 2.dp.toPx()
+            val body = Size(size.width - tip, size.height)
+            drawRoundRect(
+                color,
+                topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(body.width - stroke, body.height - stroke),
+                cornerRadius = CornerRadius(2.5.dp.toPx()),
+                style = Stroke(stroke),
+            )
+            drawRoundRect(
+                color,
+                topLeft = Offset(body.width, size.height * 0.3f),
+                size = Size(tip, size.height * 0.4f),
+                cornerRadius = CornerRadius(1.dp.toPx()),
+            )
+            val inset = stroke + 1.dp.toPx()
+            val full = body.width - 2 * inset
+            drawRoundRect(
+                color,
+                topLeft = Offset(inset, inset),
+                size = Size(full * percent.coerceIn(0, 100) / 100f, body.height - 2 * inset),
+                cornerRadius = CornerRadius(1.dp.toPx()),
+            )
+        }
+        Text("$percent%", style = MaterialTheme.typography.labelLarge, color = color)
+        if (charging) Icon(AppIcons.Bolt, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+    }
+}
+
+/** At or below this, the battery on a child's card is shown in red. */
+private const val LOW_BATTERY_PERCENT = 15
 
 /**
  * The Default group's time left, as on the child's own phone, with the time in all apps
