@@ -23,7 +23,7 @@ import kotlinx.coroutines.tasks.await
  * Firestore layout, under families/{familyId}/devices/{childUid}:
  *  - (the document itself)  -> lastSeen, day, usedTodayMs, usageAccess, accessibility,
  *                              locationAccess, deviceAdmin, mobileData, locationOn,
- *                              notificationAccess, microphoneAccess
+ *                              notificationAccess, microphoneAccess, battery, charging
  *  - reports/flagged-N      -> at, app, jpeg (bytes): a picture sent with a content image alert,
  *                              see [FlaggedPictures]
  *  - reports/alerts         -> events: [ { type, at, zone?, app?, word?, excerpt?, score?, image? } ], the
@@ -106,6 +106,8 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 "locationOn" to status.locationOn,
                 "notificationAccess" to status.notificationAccess,
                 "microphoneAccess" to status.microphoneAccess,
+                "battery" to status.batteryPercent,
+                "charging" to status.charging,
             ),
         )
         batch.set(
@@ -185,6 +187,8 @@ class DeviceRepository(private val db: FirebaseFirestore) {
                 // Optional, so a phone that does not report it simply has it off.
                 notificationAccess = doc.getBoolean("notificationAccess") == true,
                 microphoneAccess = doc.getBoolean("microphoneAccess") == true,
+                batteryPercent = doc.getLong("battery")?.toInt(),
+                charging = doc.getBoolean("charging"),
             )
         }
 
