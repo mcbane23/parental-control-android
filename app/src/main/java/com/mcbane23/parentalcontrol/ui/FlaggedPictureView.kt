@@ -80,8 +80,8 @@ private fun FlaggedPictureDialog(alert: Alert, loader: suspend (Alert) -> ByteAr
                     )
                 }
                 Text(
-                    "The picture is blurred on purpose: enough to see what kind of screen it was, " +
-                        "without showing explicit details.",
+                    "The picture is softened on purpose: enough to see what is on the screen, " +
+                        "without showing small details.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
