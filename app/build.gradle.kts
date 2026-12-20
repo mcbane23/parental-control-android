@@ -15,8 +15,8 @@ android {
         applicationId = "com.bane23.parentalcontrol"
         minSdk = 28
         targetSdk = 36
-        versionCode = 58
-        versionName = "0.36.0"
+        versionCode = 59
+        versionName = "0.36.1"
 
         // Every phone in the family is ARM. Leaving out the emulator builds of the WebRTC
         // library keeps the app much smaller.

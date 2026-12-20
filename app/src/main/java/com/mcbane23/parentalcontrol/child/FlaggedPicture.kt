@@ -6,8 +6,12 @@ import java.io.ByteArrayOutputStream
 
 /** Turns the screen that was flagged into the small JPEG that goes with the alert. */
 object FlaggedPicture {
-    /** A blurred picture is first shrunk to this width: shapes and colours stay, details go. */
-    private const val BLUR_WIDTH = 18
+    /**
+     * A blurred picture is first shrunk to this width: people, objects and the layout of the
+     * screen stay recognisable, while small details and text go. 18 was so soft that nothing
+     * could be made out.
+     */
+    private const val BLUR_WIDTH = 60
 
     fun jpeg(screen: Bitmap, blur: Boolean): ByteArray? = runCatching {
         val width = FlaggedPictures.WIDTH.coerceAtMost(screen.width)
@@ -15,7 +19,7 @@ object FlaggedPicture {
         val picture = if (blur) {
             // Down to a few pixels and back up in steps, so the result is soft rather than blocky.
             val tiny = scaled(screen, BLUR_WIDTH)
-            val mid = scaled(tiny, BLUR_WIDTH * 4).also { tiny.recycle() }
+            val mid = scaled(tiny, BLUR_WIDTH * 3).also { tiny.recycle() }
             Bitmap.createScaledBitmap(mid, width, height, true).also { if (it !== mid) mid.recycle() }
         } else {
             Bitmap.createScaledBitmap(screen, width, height, true)
