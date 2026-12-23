@@ -73,6 +73,19 @@ object NotificationLog {
             word in CALL_SCREEN_WORDS || CALL_SCREEN_STEMS.any { word.startsWith(it) }
         }
 
+    private val ANSWER_STEMS = listOf("answer", "accept", "odgovor", "prihvat", "javi se")
+    private val DECLINE_STEMS = listOf("decline", "reject", "odbij", "odbac", "odbac")
+
+    /**
+     * Whether the phone app's screen is a call coming in: it offers both to answer and to
+     * decline. A call log or a call in progress does not, so they are not taken for a ring.
+     * Unlike the ringtone, this also works on a phone set to vibrate or silent.
+     */
+    fun isIncomingCallScreen(texts: List<String>): Boolean {
+        val lower = texts.map { it.lowercase() }
+        return lower.any { t -> ANSWER_STEMS.any { t.contains(it) } } && lower.any { t -> DECLINE_STEMS.any { t.contains(it) } }
+    }
+
     /**
      * The caller as the in-call screen shows it: the first one or two lines that are not one
      * of the screen's own labels or buttons. Null when nothing like a name or number is there.

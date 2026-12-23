@@ -1,7 +1,12 @@
 package com.mcbane23.parentalcontrol.child
 
 import android.app.Notification
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -102,6 +107,7 @@ class NotificationWatchService : NotificationListenerService() {
     private val send = Runnable { sendNow() }
     private var lastCallAt = 0L
     private var modeListener: Any? = null
+    private var callListener: Any? = null
 
     override fun onListenerConnected() {
         muted = NotificationStore.muted(this)
@@ -140,6 +146,7 @@ class NotificationWatchService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || Alerts.paired(this) == null) return
         runCatching { note(sbn) }
+        if (callListener == null) watchCallState()
         // Phones older than Android 12 cannot be told when the ringing starts: look now.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) runCatching { if (isRinging()) ringStarted() }
     }
@@ -151,6 +158,10 @@ class NotificationWatchService : NotificationListenerService() {
      * if it names one, or from the in-call screen.
      */
     private fun watchRinging() {
+        // On vibrate or silent the phone never enters ringtone mode, but the phone app still
+        // shows its incoming call screen, which the accessibility service passes on.
+        CallScreen.onRinging = { handler.post { runCatching { ringStarted() } } }
+        watchCallState()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || modeListener != null) return
         val audio = getSystemService(AudioManager::class.java) ?: return
         val listener = AudioManager.OnModeChangedListener { mode ->
@@ -159,7 +170,56 @@ class NotificationWatchService : NotificationListenerService() {
         runCatching { audio.addOnModeChangedListener(mainExecutor, listener) }.onSuccess { modeListener = listener }
     }
 
+    /**
+     * The surest sign of a ringing phone, whatever its sound setting: the phone's call state.
+     * It needs the optional "Incoming calls" permission, which may come after this started,
+     * so it is tried again whenever a notification arrives.
+     */
+    private fun watchCallState() {
+        if (callListener != null) return
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return
+        val telephony = getSystemService(TelephonyManager::class.java) ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val listener = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                    override fun onCallStateChanged(state: Int) {
+                        if (state == TelephonyManager.CALL_STATE_RINGING) handler.post { runCatching { ringStarted() } }
+                    }
+                }
+                telephony.registerTelephonyCallback(mainExecutor, listener)
+                callListener = listener
+            } else {
+                @Suppress("DEPRECATION")
+                val listener = object : PhoneStateListener() {
+                    @Deprecated("Deprecated in Java")
+                    override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                        if (state == TelephonyManager.CALL_STATE_RINGING) handler.post { runCatching { ringStarted() } }
+                    }
+                }
+                @Suppress("DEPRECATION")
+                telephony.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+                callListener = listener
+            }
+        }
+    }
+
+    private fun stopWatchingCallState() {
+        val listener = callListener ?: return
+        callListener = null
+        val telephony = getSystemService(TelephonyManager::class.java) ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && listener is TelephonyCallback) {
+                telephony.unregisterTelephonyCallback(listener)
+            } else if (listener is PhoneStateListener) {
+                @Suppress("DEPRECATION")
+                telephony.listen(listener, PhoneStateListener.LISTEN_NONE)
+            }
+        }
+    }
+
     private fun stopWatchingRinging() {
+        CallScreen.onRinging = null
+        stopWatchingCallState()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val listener = modeListener as? AudioManager.OnModeChangedListener ?: return
         modeListener = null
@@ -191,7 +251,7 @@ class NotificationWatchService : NotificationListenerService() {
                 sbn.notification?.extras?.let { callerIn(it, sbn.notification) }?.toString()?.let { sbn.packageName to it }
             }
         val caller = fromNotification?.second ?: CallScreen.caller()
-        if (caller == null && !lastTry && isRinging()) {
+        if (caller == null && !lastTry) {
             handler.postDelayed({ runCatching { noteRing(lastTry = true) } }, RING_SECOND_LOOK_MS)
             return
         }
@@ -246,7 +306,7 @@ class NotificationWatchService : NotificationListenerService() {
             // A ring already noted, or one that does not say who calls: the ringing watch
             // above names the caller from the in-call screen instead.
             if (System.currentTimeMillis() - lastCallAt < NotificationLog.CALL_GAP_MS) return
-            if (title.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modeListener != null) return
+            if (title.isNullOrBlank()) return
         }
         val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             ?.toString()

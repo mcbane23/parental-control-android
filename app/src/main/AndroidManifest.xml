@@ -17,6 +17,9 @@
     <!-- Child phones, optional: lets a parent listen in live (see live/LiveRtc.kt). Asked for
          in the child phone's setup, never on a parent's phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Child phones, optional: tells the app the phone is ringing, also on vibrate or silent.
+         The caller's number is not read through it. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Parent phones: plays the child phone's sound through the loudspeaker while listening. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Granted by the person in Settings > Usage access, not at install time. -->
