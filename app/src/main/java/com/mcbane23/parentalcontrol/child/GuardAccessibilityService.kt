@@ -175,6 +175,10 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         // The content filter hears about every change on screen; the rest only about new windows.
         if (changed != null && familyId != null) runCatching { content.onChange(changed) }
+        // The phone app's screen names whoever is calling, for the notifications sent to parents.
+        if (changed != null && familyId != null && changed in CallScreen.dialerPackages(this)) {
+            runCatching { noteCallScreen(changed) }
+        }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = changed ?: return
         lastEventPackage = pkg
@@ -601,6 +605,13 @@ class GuardAccessibilityService : AccessibilityService() {
             if (SettingsGuard.isProtectedPage(visibleTexts(root), ownLabel, otherAppLabels)) return true
         }
         return false
+    }
+
+    private fun noteCallScreen(pkg: String) {
+        val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList())
+            .ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val root = roots.firstOrNull { it.packageName?.toString() == pkg } ?: return
+        CallScreen.update(visibleTexts(root))
     }
 
     private fun visibleTexts(root: AccessibilityNodeInfo): List<String> {

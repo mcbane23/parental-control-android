@@ -2,6 +2,8 @@ package com.mcbane23.parentalcontrol.child
 
 import android.app.Notification
 import android.content.Context
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -98,9 +100,12 @@ class NotificationWatchService : NotificationListenerService() {
     private var muted: Set<String> = emptySet()
     private var sendPending = false
     private val send = Runnable { sendNow() }
+    private var lastCallAt = 0L
+    private var modeListener: Any? = null
 
     override fun onListenerConnected() {
         muted = NotificationStore.muted(this)
+        watchRinging()
         settingsJob?.cancel()
         settingsJob = scope.launch {
             // The phone may not be paired yet, or Firebase not ready: look again later. A
@@ -122,10 +127,12 @@ class NotificationWatchService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         settingsJob?.cancel()
         settingsJob = null
+        stopWatchingRinging()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(send)
+        stopWatchingRinging()
+        handler.removeCallbacksAndMessages(null)
         scope.cancel()
         super.onDestroy()
     }
@@ -133,7 +140,86 @@ class NotificationWatchService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || Alerts.paired(this) == null) return
         runCatching { note(sbn) }
+        // Phones older than Android 12 cannot be told when the ringing starts: look now.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) runCatching { if (isRinging()) ringStarted() }
     }
+
+    /**
+     * Samsung's phone app does not mark its ringing notification in any way the checks in
+     * [note] understand, so a ringing phone is also noticed from the sound settings: while it
+     * rings, the phone is in ringtone mode. The caller then comes from the call notification
+     * if it names one, or from the in-call screen.
+     */
+    private fun watchRinging() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || modeListener != null) return
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        val listener = AudioManager.OnModeChangedListener { mode ->
+            if (mode == AudioManager.MODE_RINGTONE) handler.post { ringStarted() }
+        }
+        runCatching { audio.addOnModeChangedListener(mainExecutor, listener) }.onSuccess { modeListener = listener }
+    }
+
+    private fun stopWatchingRinging() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val listener = modeListener as? AudioManager.OnModeChangedListener ?: return
+        modeListener = null
+        runCatching { getSystemService(AudioManager::class.java)?.removeOnModeChangedListener(listener) }
+    }
+
+    private fun isRinging(): Boolean = getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_RINGTONE
+
+    private var ringPending = false
+
+    private fun ringStarted() {
+        if (ringPending || Alerts.paired(this) == null) return
+        if (System.currentTimeMillis() - lastCallAt < NotificationLog.CALL_GAP_MS) return
+        ringPending = true
+        // Give the phone app a moment to show who is calling, and look once more if it has not.
+        handler.postDelayed({ runCatching { noteRing(lastTry = false) } }, RING_FIRST_LOOK_MS)
+    }
+
+    private fun noteRing(lastTry: Boolean) {
+        if (System.currentTimeMillis() - lastCallAt < NotificationLog.CALL_GAP_MS) {
+            ringPending = false
+            return
+        }
+        val fromNotification = runCatching { activeNotifications?.toList() }.getOrNull().orEmpty()
+            .filter { it.packageName != packageName && (it.packageName in dialers() || it.notification?.category == "call") }
+            // Not a missed call or voicemail left over from earlier.
+            .filter { it.isOngoing || System.currentTimeMillis() - it.postTime < NotificationLog.CALL_GAP_MS }
+            .firstNotNullOfOrNull { sbn ->
+                sbn.notification?.extras?.let { callerIn(it, sbn.notification) }?.toString()?.let { sbn.packageName to it }
+            }
+        val caller = fromNotification?.second ?: CallScreen.caller()
+        if (caller == null && !lastTry && isRinging()) {
+            handler.postDelayed({ runCatching { noteRing(lastTry = true) } }, RING_SECOND_LOOK_MS)
+            return
+        }
+        ringPending = false
+        val pkg = fromNotification?.first ?: defaultDialer()
+        if (pkg in muted) return
+        record(
+            ChildNotification(
+                packageName = pkg,
+                appLabel = NotificationLog.clean(labelOf(pkg), NotificationLog.MAX_TITLE),
+                title = NotificationLog.clean(caller, NotificationLog.MAX_TITLE),
+                text = NotificationLog.INCOMING_CALL_TEXT,
+                timeMillis = System.currentTimeMillis(),
+            ),
+            call = true,
+        )
+    }
+
+    private fun defaultDialer(): String =
+        runCatching { getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
+            ?: "com.android.phone"
+
+    /** Who a call notification names: its title, the call style's person, the big title or the ticker. */
+    private fun callerIn(extras: android.os.Bundle, notification: Notification): CharSequence? =
+        extras.getCharSequence(Notification.EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+            ?: callerOf(extras)
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.takeIf { it.isNotBlank() }
+            ?: notification.tickerText?.takeIf { it.isNotBlank() }
 
     private fun note(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
@@ -154,15 +240,14 @@ class NotificationWatchService : NotificationListenerService() {
         // Samsung draws its call notification with a layout of its own, so the caller may be
         // only in the call style's person, the big title or the ticker.
         val title = (
-            extras.getCharSequence(Notification.EXTRA_TITLE)?.takeIf { it.isNotBlank() }
-                ?: if (incomingCall) {
-                    callerOf(extras)
-                        ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.takeIf { it.isNotBlank() }
-                        ?: notification.tickerText?.takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
+            if (incomingCall) callerIn(extras, notification) else extras.getCharSequence(Notification.EXTRA_TITLE)
             )?.toString()
+        if (incomingCall) {
+            // A ring already noted, or one that does not say who calls: the ringing watch
+            // above names the caller from the in-call screen instead.
+            if (System.currentTimeMillis() - lastCallAt < NotificationLog.CALL_GAP_MS) return
+            if (title.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modeListener != null) return
+        }
         val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             ?.toString()
             .let { if (incomingCall && it.isNullOrBlank()) NotificationLog.INCOMING_CALL_TEXT else it }
@@ -177,9 +262,14 @@ class NotificationWatchService : NotificationListenerService() {
         runCatching {
             ContentGuard.checkText(this, pkg, item.appLabel, listOf(title, text).filterNotNull().joinToString("\n"))
         }
+        record(item, call = incomingCall)
+    }
+
+    private fun record(item: ChildNotification, call: Boolean) {
         val current = loaded()
         val updated = NotificationLog.add(current, item, muted)
         if (updated === current) return
+        if (call) lastCallAt = item.timeMillis
         items = updated
         NotificationStore.save(this, updated)
         sendSoon()
@@ -198,14 +288,7 @@ class NotificationWatchService : NotificationListenerService() {
         sendSoon()
     }
 
-    private var dialerPackages: Set<String>? = null
-
-    /** The known phone apps plus this phone's default one. */
-    private fun dialers(): Set<String> = dialerPackages ?: (
-        NotificationLog.DIALER_PACKAGES + listOfNotNull(
-            runCatching { getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage }.getOrNull(),
-        )
-        ).also { dialerPackages = it }
+    private fun dialers(): Set<String> = CallScreen.dialerPackages(this)
 
     /** The caller's name from a call notification that gives no title of its own. */
     private fun callerOf(extras: android.os.Bundle): CharSequence? = runCatching {
@@ -243,6 +326,8 @@ class NotificationWatchService : NotificationListenerService() {
     companion object {
         private const val SEND_DELAY_MS = 15_000L
         private const val RETRY_MS = 60_000L
+        private const val RING_FIRST_LOOK_MS = 1_500L
+        private const val RING_SECOND_LOOK_MS = 3_000L
 
         // Notification.EXTRA_CALL_TYPE and EXTRA_CALL_PERSON, read by name so older phones work too.
         private const val EXTRA_CALL_TYPE = "android.callType"
