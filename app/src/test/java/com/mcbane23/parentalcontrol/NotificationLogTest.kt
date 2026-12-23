@@ -127,4 +127,13 @@ class NotificationLogTest {
         assertEquals(null, NotificationLog.callerFromScreen(listOf("Incoming call", "12:45", "Answer", "Decline")))
         assertEquals(null, NotificationLog.callerFromScreen(emptyList()))
     }
+
+    @Test
+    fun anIncomingCallScreenOffersToAnswerAndToDecline() {
+        assertTrue(NotificationLog.isIncomingCallScreen(listOf("Mama", "Dolazni poziv", "Odgovori", "Odbij")))
+        assertTrue(NotificationLog.isIncomingCallScreen(listOf("Incoming call", "Mama", "Answer", "Decline")))
+        // A call in progress or the call log is not a ring.
+        assertFalse(NotificationLog.isIncomingCallScreen(listOf("Mama", "00:42", "End call", "Mute")))
+        assertFalse(NotificationLog.isIncomingCallScreen(listOf("Recents", "Mama", "Incoming call", "Dolazni poziv")))
+    }
 }

@@ -25,10 +25,14 @@ object CallScreen {
         )
         ).also { dialers = it }
 
+    /** Set by the notification listener while it runs: told when an incoming call screen shows. */
+    @Volatile var onRinging: (() -> Unit)? = null
+
     fun update(seen: List<String>) {
         if (seen.isEmpty()) return
         texts = seen
         atMillis = System.currentTimeMillis()
+        if (NotificationLog.isIncomingCallScreen(seen)) onRinging?.invoke()
     }
 
     /** The caller from the in-call screen seen in the last few seconds, if any. */

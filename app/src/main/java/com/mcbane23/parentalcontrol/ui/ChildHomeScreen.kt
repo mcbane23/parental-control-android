@@ -108,6 +108,13 @@ fun ChildHomeScreen(
     val askMicrophone = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { resumes++ }
+    val askPhoneState = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { resumes++ }
+    val phoneStateGranted = remember(resumes) {
+        androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
     // Android closes its "activate device admin" screen at once when it is started as a new
     // task, so this one is launched from the activity itself.
     val askAdmin = rememberLauncherForActivityResult(
@@ -292,6 +299,19 @@ fun ChildHomeScreen(
             ),
             button = tr("Allow microphone", "Dozvoli mikrofon"),
             onClick = { askMicrophone.launch(Manifest.permission.RECORD_AUDIO) },
+            helpButton = tr("App info", "Informacije o aplikaciji"),
+            onHelp = { context.openAppInfo() },
+        ),
+        SetupStepInfo(
+            done = phoneStateGranted,
+            icon = Icons.Filled.Phone,
+            title = tr("Incoming calls", "Dolazni pozivi"),
+            body = tr(
+                "Lets parents see when this phone is ringing, also on vibrate or silent. Needs notification access too. Choose \"Allow\".",
+                "Omogućava roditeljima da vide kada ovaj telefon zvoni, i kada je na vibraciji ili nečujno. Potreban je i pristup obaveštenjima. Izaberi „Dozvoli“.",
+            ),
+            button = tr("Allow calls", "Dozvoli pozive"),
+            onClick = { askPhoneState.launch(Manifest.permission.READ_PHONE_STATE) },
             helpButton = tr("App info", "Informacije o aplikaciji"),
             onHelp = { context.openAppInfo() },
         ),
