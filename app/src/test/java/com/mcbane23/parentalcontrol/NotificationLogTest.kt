@@ -116,4 +116,15 @@ class NotificationLogTest {
         assertFalse(call(category = null, dialer = false))
         assertFalse(call(category = "msg", dialer = false))
     }
+
+    @Test
+    fun theCallerIsReadFromTheInCallScreenWithoutItsLabels() {
+        assertEquals(
+            "Mama · 064 123 4567",
+            NotificationLog.callerFromScreen(listOf("Dolazni poziv", "SIM 1", "Mama", "064 123 4567", "Odbij", "Odgovori", "Poruka")),
+        )
+        assertEquals("Simona", NotificationLog.callerFromScreen(listOf("Incoming call", "Simona", "Decline", "Answer")))
+        assertEquals(null, NotificationLog.callerFromScreen(listOf("Incoming call", "12:45", "Answer", "Decline")))
+        assertEquals(null, NotificationLog.callerFromScreen(emptyList()))
+    }
 }

@@ -57,6 +57,38 @@ object NotificationLog {
             else -> !timer && (category == "call" || (fromDialer && ongoing))
         }
 
+    /** One ring is noted once, whichever way it was seen first. */
+    const val CALL_GAP_MS = 45_000L
+
+    /** Word beginnings of the in-call screen's own labels and buttons, in English and Serbian. */
+    private val CALL_SCREEN_STEMS = listOf(
+        "call", "incoming", "dolazn", "poziv", "answer", "decline", "reject", "odgovor", "odbij", "swipe",
+        "prevuc", "prevuć", "message", "poruk", "remind", "podset", "mute", "speaker", "zvučn", "zvucn",
+        "missed", "propušt", "propust", "phone", "telefon",
+    )
+    private val CALL_SCREEN_WORDS = setOf("sim", "sim1", "sim2", "hd", "volte", "vowifi", "wifi", "lte", "4g", "5g")
+
+    private fun isCallScreenLabel(line: String): Boolean =
+        line.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.any { word ->
+            word in CALL_SCREEN_WORDS || CALL_SCREEN_STEMS.any { word.startsWith(it) }
+        }
+
+    /**
+     * The caller as the in-call screen shows it: the first one or two lines that are not one
+     * of the screen's own labels or buttons. Null when nothing like a name or number is there.
+     */
+    fun callerFromScreen(texts: List<String>): String? {
+        val lines = texts.asSequence()
+            .map { clean(it, MAX_TITLE) }
+            .filter { it.length in 2..60 }
+            .filterNot { isCallScreenLabel(it) }
+            .filter { line -> !Regex("^\\d{1,2}:\\d{2}( ?[ap]m)?$", RegexOption.IGNORE_CASE).matches(line) }
+            .distinct()
+            .take(2)
+            .toList()
+        return lines.joinToString(" · ").ifEmpty { null }
+    }
+
     /** One line, without odd spacing, and no longer than [max]. */
     fun clean(text: String?, max: Int): String {
         val line = text.orEmpty().replace(Regex("\\s+"), " ").trim()
