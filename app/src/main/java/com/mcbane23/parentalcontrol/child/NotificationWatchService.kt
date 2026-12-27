@@ -109,8 +109,17 @@ class NotificationWatchService : NotificationListenerService() {
     private var modeListener: Any? = null
     private var callListener: Any? = null
 
+    /** What each notification now on the screen said when it was last noted, by its key. */
+    private val shown = HashMap<String, NotificationLog.Shown>()
+
     override fun onListenerConnected() {
         muted = NotificationStore.muted(this)
+        // Notifications already on the screen were noted before this listener (re)started:
+        // Android or their app putting them up again is not news.
+        shown.clear()
+        runCatching {
+            activeNotifications?.forEach { sbn -> shownOf(sbn)?.let { shown[sbn.key] = it } }
+        }
         watchRinging()
         settingsJob?.cancel()
         settingsJob = scope.launch {
@@ -141,6 +150,10 @@ class NotificationWatchService : NotificationListenerService() {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         super.onDestroy()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.key?.let { shown.remove(it) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -319,16 +332,47 @@ class NotificationWatchService : NotificationListenerService() {
             text = NotificationLog.clean(text, NotificationLog.MAX_TEXT),
             timeMillis = System.currentTimeMillis(),
         )
+        // The same notification put up again with the same words, while it never left the
+        // screen, is one notification, not a new one each time.
+        var newMessage = false
+        if (!incomingCall) {
+            val now = NotificationLog.Shown(item.title, item.text, messageCount(extras), lastMessageAt(extras))
+            val before = shown[sbn.key]
+            shown[sbn.key] = now
+            if (NotificationLog.isRepost(before, now)) return
+            newMessage = NotificationLog.isNewMessage(before, now)
+        }
         // The content filter reads messages as they arrive, whatever the list below keeps.
         runCatching {
             ContentGuard.checkText(this, pkg, item.appLabel, listOf(title, text).filterNotNull().joinToString("\n"))
         }
-        record(item, call = incomingCall)
+        record(item, call = incomingCall, newMessage = newMessage)
     }
 
-    private fun record(item: ChildNotification, call: Boolean) {
+    /** What [note] would remember of a notification, for those already on the screen. */
+    private fun shownOf(sbn: StatusBarNotification): NotificationLog.Shown? {
+        val extras = sbn.notification?.extras ?: return null
+        val title = NotificationLog.clean(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(), NotificationLog.MAX_TITLE)
+        val text = NotificationLog.clean(
+            (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString(),
+            NotificationLog.MAX_TEXT,
+        )
+        return NotificationLog.Shown(title, text, messageCount(extras), lastMessageAt(extras))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun messages(extras: android.os.Bundle): Array<android.os.Parcelable>? =
+        runCatching { extras.getParcelableArray(Notification.EXTRA_MESSAGES) }.getOrNull()
+
+    private fun messageCount(extras: android.os.Bundle): Int = messages(extras)?.size ?: 0
+
+    /** When a chat notification's newest message was sent, or 0 for other notifications. */
+    private fun lastMessageAt(extras: android.os.Bundle): Long =
+        (messages(extras)?.lastOrNull() as? android.os.Bundle)?.getLong("time", 0L) ?: 0L
+
+    private fun record(item: ChildNotification, call: Boolean, newMessage: Boolean = false) {
         val current = loaded()
-        val updated = NotificationLog.add(current, item, muted)
+        val updated = NotificationLog.add(current, item, muted, newMessage)
         if (updated === current) return
         if (call) lastCallAt = item.timeMillis
         items = updated

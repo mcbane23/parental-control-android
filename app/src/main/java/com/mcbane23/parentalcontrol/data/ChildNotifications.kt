@@ -111,18 +111,42 @@ object NotificationLog {
     /**
      * [list] with [item] added at the end, or [list] itself when there is nothing to add:
      * the notification has no words, its app is switched off, or it repeats what the same
-     * app said a moment ago.
+     * app said a moment ago. A [newMessage] is known to be a message of its own (a chat
+     * notification that gained a message), so it is kept even when its words repeat.
      */
-    fun add(list: List<ChildNotification>, item: ChildNotification, muted: Set<String>): List<ChildNotification> {
+    fun add(
+        list: List<ChildNotification>,
+        item: ChildNotification,
+        muted: Set<String>,
+        newMessage: Boolean = false,
+    ): List<ChildNotification> {
         if (item.packageName in muted) return list
         if (item.title.isEmpty() && item.text.isEmpty()) return list
-        val repeated = list.any {
+        val repeated = !newMessage && list.any {
             it.packageName == item.packageName && it.title == item.title && it.text == item.text &&
                 item.timeMillis - it.timeMillis in 0 until REPEAT_MS
         }
         if (repeated) return list
         return (list + item).takeLast(MAX)
     }
+
+    /**
+     * What a notification on the screen says, to tell an app or Android putting the same
+     * notification up again (as the data usage warning does every few minutes) from a new one.
+     * [messages] and [lastMessageAt] come from a chat notification's messages, so a second
+     * chat message with the same words still counts as new.
+     */
+    data class Shown(val title: String, val text: String, val messages: Int, val lastMessageAt: Long)
+
+    /**
+     * Whether [now] only puts up again what [before] showed under the same notification, which
+     * was not taken away in between. Such a repeat is not noted however much later it comes.
+     */
+    fun isRepost(before: Shown?, now: Shown): Boolean = before == now
+
+    /** Whether [now] is a chat notification that gained a message since [before]. */
+    fun isNewMessage(before: Shown?, now: Shown): Boolean =
+        now.messages > 0 && (before == null || now.lastMessageAt != before.lastMessageAt || now.messages > before.messages)
 
     /** Without the apps that were switched off. */
     fun visible(list: List<ChildNotification>, muted: Set<String>): List<ChildNotification> =
