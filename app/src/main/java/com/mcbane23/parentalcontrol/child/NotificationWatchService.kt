@@ -177,6 +177,7 @@ class NotificationWatchService : NotificationListenerService() {
      */
     private fun watchCallState() {
         if (callListener != null) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return
         val telephony = getSystemService(TelephonyManager::class.java) ?: return
         runCatching {

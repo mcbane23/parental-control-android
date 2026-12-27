@@ -2,6 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Some permissions below make Android and Google Play assume hardware the app must have
+         (READ_PHONE_STATE: telephony, RECORD_AUDIO: microphone, location: GPS). Wi-Fi only
+         tablets such as the Galaxy Tab A9+ have no telephony, so without these lines Play
+         says the device is not supported. The app checks for each of them at run time. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To tell Wi-Fi from mobile data and to read the mobile data switch. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

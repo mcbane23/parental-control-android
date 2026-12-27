@@ -267,7 +267,11 @@ fun ChildHomeScreen(
         ),
     )
     // Optional steps: offered at the bottom of the home screen, folded away.
-    val optional: List<SetupStepInfo> = if (status == null) emptyList() else listOf(
+    // Tablets without a SIM (Wi-Fi only) have no phone calls, so the calls step is left out.
+    val hasTelephony = remember {
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
+    }
+    val optional: List<SetupStepInfo> = if (status == null) emptyList() else listOfNotNull(
         SetupStepInfo(
             done = status.notificationAccess,
             icon = Icons.Filled.Notifications,
@@ -302,7 +306,7 @@ fun ChildHomeScreen(
             helpButton = tr("App info", "Informacije o aplikaciji"),
             onHelp = { context.openAppInfo() },
         ),
-        SetupStepInfo(
+        if (!hasTelephony) null else SetupStepInfo(
             done = phoneStateGranted,
             icon = Icons.Filled.Phone,
             title = tr("Incoming calls", "Dolazni pozivi"),
