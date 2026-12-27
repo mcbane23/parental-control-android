@@ -136,4 +136,25 @@ class NotificationLogTest {
         assertFalse(NotificationLog.isIncomingCallScreen(listOf("Mama", "00:42", "End call", "Mute")))
         assertFalse(NotificationLog.isIncomingCallScreen(listOf("Recents", "Mama", "Incoming call", "Dolazni poziv")))
     }
+
+    @Test
+    fun theSameNotificationPutUpAgainIsNotNew() {
+        val warning = NotificationLog.Shown("Large mobile data use", "You used 2 GB", 0, 0)
+        assertFalse(NotificationLog.isRepost(null, warning))
+        assertTrue(NotificationLog.isRepost(warning, warning.copy()))
+        assertFalse(NotificationLog.isRepost(warning, warning.copy(text = "You used 3 GB")))
+        assertFalse(NotificationLog.isNewMessage(warning, warning))
+    }
+
+    @Test
+    fun aSecondChatMessageWithTheSameWordsIsKept() {
+        val first = NotificationLog.Shown("Emma", "ok", 1, 1000)
+        val second = first.copy(messages = 2, lastMessageAt = 5000)
+        assertFalse(NotificationLog.isRepost(first, second))
+        assertTrue(NotificationLog.isNewMessage(first, second))
+        assertTrue(NotificationLog.isNewMessage(null, first))
+        val list = listOf(note("a.chat", "Emma", "ok", 1000))
+        assertEquals(1, NotificationLog.add(list, note("a.chat", "Emma", "ok", 5000), emptySet()).size)
+        assertEquals(2, NotificationLog.add(list, note("a.chat", "Emma", "ok", 5000), emptySet(), newMessage = true).size)
+    }
 }
