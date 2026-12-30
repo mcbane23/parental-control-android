@@ -2,7 +2,10 @@ package com.mcbane23.parentalcontrol.child
 
 import android.accessibilityservice.AccessibilityService
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Rect
 import android.graphics.Bitmap
@@ -135,6 +138,26 @@ class GuardAccessibilityService : AccessibilityService() {
         override fun onChange(selfChange: Boolean) = connectionChanged()
     }
 
+    /**
+     * An app was installed, removed or updated. Tell the parents at once, so a new app is in
+     * their list right away and can get a limit, and start counting it here straight away.
+     * Several broadcasts come for one install, so they are gathered into one report.
+     */
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (familyId == null) return
+            packageReport?.cancel()
+            packageReport = scope.launch {
+                delay(PACKAGE_SETTLE_MS)
+                runCatching {
+                    refreshApps()
+                    report()
+                }
+            }
+        }
+    }
+    private var packageReport: Job? = null
+
     override fun onServiceConnected() {
         LocationService.start(this)
         runCatching {
@@ -142,6 +165,21 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         runCatching {
             contentResolver.registerContentObserver(Settings.Global.CONTENT_URI, true, settingsObserver)
+        }
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addDataScheme("package")
+            }
+            // System broadcasts only; nothing else can send these.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(packageReceiver, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(packageReceiver, filter)
+            }
         }
         scope.launch {
             while (isActive) {
@@ -209,6 +247,7 @@ class GuardAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
+        runCatching { unregisterReceiver(packageReceiver) }
         overlay.hide()
         pinOverlay.hide()
         shields.clear()
@@ -797,6 +836,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private companion object {
         const val TICK_MS = 30_000L
         const val REPORT_MS = 120_000L
+        const val PACKAGE_SETTLE_MS = 3_000L
         const val RULES_RETRY_MS = 10_000L
         const val EVENT_USAGE_MAX_AGE_MS = 15_000L
 
